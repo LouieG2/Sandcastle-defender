@@ -37,5 +37,14 @@ On touch devices, on-screen controls appear, including an AUTO button.
 ## Autopilot
 `js/bot.js` plays the game through the same virtual keys a person uses, with no shortcuts. It finds its way around the castle on a tile grid. Several times a second it picks a job by priority: get a stolen bucket back, bonk threats, make emergency repairs, collect power-ups and treasure, make routine repairs, then build or upgrade nearby plots (gathering sand, water and other materials first), place traps, and hunt crabs. Pressing B, an arrow key, SPACE or E hands control back to you. On autopilot, the tide score summary and the game-over screen continue by themselves, so it works as an arcade attract mode. In test runs it typically survives 3 to 7 tides and builds castles of size 50 to 100.
 
+## Creature AI
+Crabs, seagulls and dogs steer with [Yuka](https://mugen87.github.io/yuka/), a game AI library (v0.7.8, MIT licensed, vendored in `js/vendor/`). `js/ai.js` connects the game to it: each steering creature owns a Yuka vehicle, and the flat beach maps to Yuka's x/z plane.
+
+- **Crabs** still follow the castle's flow field to pick each next tile. Yuka then steers them there with separation, so a crowd spreads out along a wall instead of piling onto one spot, and they curve between tiles rather than turning on a grid. Separation never pushes a crab through a wall or onto a rock.
+- **Seagulls** flock with other gulls flying the same way (separation, alignment, cohesion and a little wander). A gull diving for your materials uses pursuit, so it aims where you are running, not where you were.
+- **Dogs**: the helper dog pursues crabs. The bucket thief pursues you to cut you off, then evades you while it runs off with the bucket.
+
+Kids, digger dogs and runner dogs move as before. If Yuka fails to load, every creature falls back to its original movement.
+
 ## Code layout (`js/`)
-`game.js` engine, states and spawning · `player.js` · `castle.js` construction, damage, cannons, crab flow-field pathfinding · `tide.js` tide and wave system · `enemies.js` crabs, gulls, kids, dogs, ball · `defense.js` traps, shots · `items.js` pickups and power-ups · `events.js` special events · `world.js` beach and weather · `ui.js` HUD and screens · `audio.js` synth SFX and music · `fx.js` particles · `font.js` pixel font · `sprites.js` pixel art · `input.js` · `bot.js` autopilot
+`game.js` engine, states and spawning · `player.js` · `castle.js` construction, damage, cannons, crab flow-field pathfinding · `tide.js` tide and wave system · `enemies.js` crabs, gulls, kids, dogs, ball · `ai.js` Yuka steering bridge · `defense.js` traps, shots · `items.js` pickups and power-ups · `events.js` special events · `world.js` beach and weather · `ui.js` HUD and screens · `audio.js` synth SFX and music · `fx.js` particles · `font.js` pixel font · `sprites.js` pixel art · `input.js` · `bot.js` autopilot

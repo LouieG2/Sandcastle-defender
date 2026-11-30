@@ -5,6 +5,7 @@
   const SD = window.SD;
   const U = SD.U;
   const E = (...a) => SD.World.prototype.ellipse(...a);
+  const AI = SD.AI;
 
   // ================================================================ CRAB
   const CRAB_TYPES = {
@@ -40,6 +41,20 @@
       this.dying = false;
       this.vx = 0;
       this.vy = 0;
+      // Yuka steering: walk toward the flow field's next tile while keeping
+      // personal space, so a crowd fans out along a wall instead of stacking
+      if (AI.ok) {
+        const giant = type === 'giant';
+        this.agent = AI.vehicle(this, {
+          maxSpeed: this.speed,
+          mass: giant ? 0.5 : 0.2,
+          behaviors: [
+            ['sep', AI.Separation(), giant ? 40 : 110],
+            ['seek', AI.Seek()],
+            ['arrive', AI.Arrive(0.35)],
+          ],
+        });
+      }
     }
 
     update(dt, game) {
@@ -84,9 +99,9 @@
       if (castle.isSolid(slot, true)) {
         // blocked: attack the structure in the way
         this.attacking = slot;
-        const tx = SD.tileX(c) + 8 + (this.next.c - c) * 5;
-        const ty = SD.tileY(r) + 8 + (this.next.r - r) * 5;
-        this.moveTo(tx, ty, this.speed * 0.6, dt);
+        const tx = SD.tileX(c) + 8 + (this.next.c - c) * 5 + this.ox * 0.6;
+        const ty = SD.tileY(r) + 8 + (this.next.r - r) * 5 + this.oy * 0.6;
+        this.steerTo(tx, ty, this.speed * 0.6, dt, game, true);
         if (this.type === 'giant') {
           this.smashT -= dt;
           if (this.smashT <= 0) {
@@ -110,7 +125,47 @@
       const here = castle.slotAt(c, r);
       if (here && here.type === 'moat' && here.level > 0 && this.type !== 'giant') sp *= here.fill > 0.3 ? 0.35 : 0.65;
       const tx = SD.tileX(this.next.c) + 8 + this.ox, ty = SD.tileY(this.next.r) + 8 + this.oy;
-      if (this.moveTo(tx, ty, sp, dt) < 2) this.next = null;
+      const d = this.steerTo(tx, ty, sp, dt, game, false);
+      // with neighbours jostling, "close enough and inside the tile" counts as arrived
+      if (d < 2 || (this.agent && d < 6 && SD.colOf(this.x) === this.next.c && SD.rowOf(this.y) === this.next.r)) this.next = null;
+    }
+
+    // Steer toward (tx, ty) with Yuka, or walk straight there without it.
+    // `settle` arrives and stops (attacking a wall); otherwise it seeks at full speed.
+    steerTo(tx, ty, sp, dt, game, settle) {
+      const a = this.agent;
+      if (!a) return this.moveTo(tx, ty, sp, dt);
+      a.maxSpeed = sp;
+      a.b.seek.active = !settle;
+      a.b.arrive.active = settle;
+      AI.target(settle ? a.b.arrive : a.b.seek, tx, ty);
+      // small crabs give the giant a wide berth; the giant shoves through them
+      const giant = this.type === 'giant';
+      AI.neighbors(this, game.crabs, giant ? 22 : 13, (o) => giant ? o.type === 'giant' : true);
+      const ox = this.x, oy = this.y;
+      AI.step(this, dt);
+      this.blockMove(ox, oy, game);
+      return Math.hypot(tx - this.x, ty - this.y);
+    }
+
+    // Separation must never push a crab through a wall or onto a rock: undo
+    // the blocked axis of a move that enters a solid tile.
+    blockMove(ox, oy, game) {
+      const c0 = SD.colOf(ox), r0 = SD.rowOf(oy);
+      const bad = (x, y) => {
+        const c = SD.colOf(x), r = SD.rowOf(y);
+        if (c === c0 && r === r0) return false;
+        if (c < 0 || r < 0 || c >= SD.COLS || r >= SD.ROWS) return false;
+        return game.castle.tileCost(c, r, game.world) >= 8;
+      };
+      if (!bad(this.x, this.y)) return;
+      const a = this.agent;
+      if (!bad(this.x, oy)) { this.y = oy; a.velocity.z = 0; }
+      else if (!bad(ox, this.y)) { this.x = ox; a.velocity.x = 0; }
+      else { this.x = ox; this.y = oy; a.velocity.set(0, 0, 0); }
+      a.position.set(this.x, 0, this.y);
+      this.vx = a.velocity.x;
+      this.vy = a.velocity.z;
     }
 
     moveTo(tx, ty, sp, dt) {
@@ -139,6 +194,7 @@
       this.ky = Math.sin(a) * kb;
       this.trapped = 0;
       this.next = null;
+      if (this.agent) this.agent.velocity.set(0, 0, 0);
       if (this.hp <= 0) {
         this.dying = true;
         this.dieT = 0;
@@ -216,6 +272,36 @@
       this.poopCd = U.rand(1, 3);
       this.target = null;
       this.squawkT = U.rand(1, 4);
+      this.dir = this.vx > 0 ? 1 : -1;
+      this.cruiseSpeed = Math.abs(this.vx);
+      // Yuka steering: cruising gulls flock with others flying the same way;
+      // a diving gull pursues the player, leading a moving target
+      if (AI.ok) {
+        this.agent = AI.vehicle(this, {
+          maxSpeed: Math.abs(this.vx),
+          maxForce: 160,
+          mass: 0.45,
+          behaviors: [
+            ['sep', AI.Separation(), 160],
+            ['pursuit', AI.Pursuit(0.8)],
+            ['seek', AI.Seek()],
+            ['align', AI.Alignment(), 25],
+            ['cohesion', AI.Cohesion(), 14],
+            ['wander', AI.Wander(6, 14, 30), 0.6],
+          ],
+        });
+        this.agent.velocity.set(this.vx, 0, 0);
+      }
+    }
+    // switch the gull's steering to cruise or dive; returns the agent (or null)
+    steerMode(mode) {
+      const a = this.agent;
+      if (!a) return null;
+      const cruise = mode === 'cruise';
+      a.b.pursuit.active = !cruise;
+      a.b.align.active = a.b.cohesion.active = a.b.wander.active = cruise;
+      a.b.seek.active = true;
+      return a;
     }
     update(dt, game) {
       this.t += dt;
@@ -235,8 +321,19 @@
       if (this.squawkT <= 0) { this.squawkT = U.rand(3, 7); if (this.state !== 'flee') SD.Audio.play('squawk'); }
       switch (this.state) {
         case 'cruise': {
-          this.x += this.vx * dt;
-          this.y += Math.sin(this.t * 1.8) * 12 * dt;
+          const a = this.steerMode('cruise');
+          if (a) {
+            a.maxSpeed = this.cruiseSpeed;
+            // keep heading across the beach, in a loose flock, below the tideline
+            const yMin = Math.max(30, game.tide.L + 10);
+            const ty = this.y < yMin ? yMin + 20 : this.y > 240 ? 220 : this.y + Math.sin(this.t * 1.8) * 10;
+            AI.target(a.b.seek, this.x + this.dir * 80, ty);
+            AI.neighbors(this, game.gulls, 70, (o) => o.state === 'cruise' && o.dir === this.dir);
+            AI.step(this, dt);
+          } else {
+            this.x += this.vx * dt;
+            this.y += Math.sin(this.t * 1.8) * 12 * dt;
+          }
           const carrying = SD.MATERIALS.reduce((n, k) => n + p.inv[k], 0);
           if (!scare && carrying > 0 && dP < 150 && U.chance(dt * 0.45)) { this.state = 'dive'; this.target = p; }
           else if (U.chance(dt * 0.5)) {
@@ -261,9 +358,21 @@
           const dx = tg.x - this.x, dy = tg.y - 4 - this.y;
           const d = Math.hypot(dx, dy);
           const sp = 78;
-          this.vx = (dx / Math.max(1, d)) * sp;
-          this.x += this.vx * dt;
-          this.y += (dy / Math.max(1, d)) * sp * dt;
+          const a = this.steerMode('dive');
+          if (a) {
+            a.maxSpeed = sp;
+            // pursue the player (predicting their run); a pickup sits still, so just seek it
+            a.b.pursuit.active = tg === p && d > 14;
+            a.b.seek.active = !a.b.pursuit.active;
+            if (a.b.pursuit.active) a.b.pursuit.evader = AI.proxy(p);
+            else AI.target(a.b.seek, tg.x, tg.y - 4);
+            AI.neighbors(this, game.gulls, 16, (o) => o.state !== 'flee');
+            AI.step(this, dt);
+          } else {
+            this.vx = (dx / Math.max(1, d)) * sp;
+            this.x += this.vx * dt;
+            this.y += (dy / Math.max(1, d)) * sp * dt;
+          }
           this.z = U.approach(this.z, 8, 30 * dt);
           if (d < 8 && this.z < 14) {
             if (tg === p) this.stealFromPlayer(game);
@@ -302,6 +411,7 @@
     flyAway() {
       this.state = 'flee';
       this.vx = (this.x < 240 ? -1 : 1) * 95;
+      this.dir = Math.sign(this.vx);
     }
     scare(game, hit, quiet) {
       if (this.state === 'flee' && !(hit && this.loot)) return;
@@ -531,6 +641,39 @@
       this.carryT = 0;
       this.goal = null;
       this.barkT = U.rand(0.5, 2);
+      // Yuka steering for the dogs that chase things: the helper pursues
+      // crabs, the thief pursues the player and then evades them with the bucket
+      if (AI.ok && (type === 'helper' || type === 'thief')) {
+        this.agent = AI.vehicle(this, {
+          maxSpeed: this.speed,
+          mass: 0.3,
+          behaviors: [
+            ['evade', AI.Evade(70, 1), 1.6],
+            ['pursuit', AI.Pursuit(1)],
+            ['arrive', AI.Arrive(0.5)],
+            ['wander', AI.Wander(8, 20, 40), 0.4],
+          ],
+        });
+        this.agent.velocity.set(this.vx * this.speed * 0.5, 0, 0);
+      }
+    }
+    // steer with the named behaviours active; vx stays a facing sign (+1 / -1)
+    steer(dt, game, sp, active) {
+      const a = this.agent;
+      a.maxSpeed = sp;
+      for (const k in a.b) a.b[k].active = active.includes(k);
+      const face = this.vx;
+      AI.step(this, dt);
+      this.vx = Math.abs(a.velocity.x) > 3 ? Math.sign(a.velocity.x) : face;
+      this.vy = 0;
+      // stay on the dry beach (once it has run in from the edge of the screen)
+      if (this.x > 8 && this.x < SD.W - 8) this.entered = true;
+      const yMin = Math.max(game.tide.L + 10, 40);
+      if (this.entered && this.x < 8 || this.x > SD.W - 8 || this.y < yMin || this.y > 282) {
+        this.x = U.clamp(this.x, 8, SD.W - 8);
+        this.y = U.clamp(this.y, yMin, 282);
+        a.position.set(this.x, 0, this.y);
+      }
     }
     update(dt, game) {
       this.t += dt;
@@ -588,7 +731,10 @@
             if (d < bd) { bd = d; tg = c; }
           }
           if (tg) {
-            this.runTo(tg.x, tg.y, this.speed, dt);
+            if (this.agent && bd > 12) {
+              this.agent.b.pursuit.evader = AI.proxy(tg);
+              this.steer(dt, game, this.speed, ['pursuit']);
+            } else this.runTo(tg.x, tg.y, this.speed, dt);
             if (bd < 9) {
               tg.hit(tg.type === 'giant' ? 1 : 99, game, this.x, this.y, 'dog');
               if (tg.dying) game.fx.text(this.x, this.y - 18, 'GOOD DOG!', '#ffe060');
@@ -603,7 +749,17 @@
         case 'thief': {
           if (this.carrying) {
             this.carryT -= dt;
-            if (!this.goal || this.runTo(this.goal.x, this.goal.y, this.speed * 0.85, dt) < 4) {
+            this.goalT = (this.goalT || 0) - dt;
+            let arrived;
+            if (this.agent && this.goal) {
+              // head for the hiding spot, but swerve away when the player closes in
+              this.agent.b.evade.pursuer = AI.proxy(p);
+              AI.target(this.agent.b.arrive, this.goal.x, this.goal.y);
+              this.steer(dt, game, this.speed * 0.85, ['evade', 'arrive', 'wander']);
+              arrived = U.dist(this.goal.x, this.goal.y, this.x, this.y) < 6 || this.goalT <= 0;
+            } else arrived = !this.goal || this.runTo(this.goal.x, this.goal.y, this.speed * 0.85, dt) < 4;
+            if (arrived) {
+              this.goalT = 2.5;
               // run somewhere away from the player
               let best = null, bd = -1;
               for (let i = 0; i < 6; i++) {
@@ -617,7 +773,11 @@
             if (this.graceT <= 0 && U.dist(p.x, p.y, this.x, this.y) < 10) this.giveBack(game);
             else if (this.carryT <= 0) { this.dropBucket(game); this.state = 'flee'; }
           } else if (p.hasBucket) {
-            this.runTo(p.x, p.y, this.speed, dt);
+            if (this.agent && U.dist(p.x, p.y, this.x, this.y) > 12) {
+              // cut the player off rather than trail behind them
+              this.agent.b.pursuit.evader = AI.proxy(p);
+              this.steer(dt, game, this.speed, ['pursuit']);
+            } else this.runTo(p.x, p.y, this.speed, dt);
             if (U.dist(p.x, p.y, this.x, this.y) < 9) {
               p.hasBucket = false;
               if (p.inv.water > 0) game.fx.water(p.x, p.y, 10);
