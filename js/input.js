@@ -7,7 +7,7 @@
     ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
     Space: 'action', KeyE: 'build', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-    KeyP: 'pause', Escape: 'pause', KeyQ: 'trap', KeyM: 'mute', Enter: 'start',
+    KeyP: 'pause', Escape: 'pause', KeyQ: 'trap', KeyM: 'mute', Enter: 'start', KeyB: 'bot',
   };
 
   class Input {

@@ -270,6 +270,10 @@
     },
 
     drawTutorial(ctx, game) {
+      if (game.bot.on) {
+        if (Math.floor(game.time * 2) % 2) F.draw(ctx, 'AUTOPILOT - PRESS B TO TAKE OVER', 240, SD.HUD_TOP + 5, '#80f0ff', { align: 'center', outline: OUT });
+        return;
+      }
       if (game.tide.cycle > 1 || game.state !== 'playing') return;
       const p = game.player;
       let msg = null;
@@ -350,9 +354,9 @@
       const t = game.time;
       this.drawLogo(ctx, t, 20);
       // controls panel
-      panel(ctx, 6, 92, 136, 128, '#80f0ff');
+      panel(ctx, 6, 92, 136, 138, '#80f0ff');
       F.draw(ctx, 'CONTROLS', 74, 97, '#80f0ff', { align: 'center' });
-      const ctl = [['ARROWS/WASD', 'MOVE'], ['SPACE', 'DIG, SCOOP,'], ['', 'REPAIR, BONK'], ['E', 'BUILD/UPGRADE'], ['SHIFT', 'SPRINT'], ['Q', 'CHOOSE TRAP'], ['P', 'PAUSE'], ['M', 'MUTE']];
+      const ctl = [['ARROWS/WASD', 'MOVE'], ['SPACE', 'DIG, SCOOP,'], ['', 'REPAIR, BONK'], ['E', 'BUILD/UPGRADE'], ['SHIFT', 'SPRINT'], ['Q', 'CHOOSE TRAP'], ['P', 'PAUSE'], ['M', 'MUTE'], ['B', 'AUTOPILOT']];
       ctl.forEach(([k, v], i) => {
         F.draw(ctx, k, 11, 110 + i * 13, '#ffe060');
         F.draw(ctx, v, 137, 110 + i * 13, '#ffffff', { align: 'right' });
@@ -368,7 +372,7 @@
         F.draw(ctx, msg, 240, 276, '#ffffff', { align: 'center', scale: 2, outline: OUT });
       }
       F.draw(ctx, 'HIGH SCORE ' + U.pad(game.hiScore, 7), 240, 298, '#f8d060', { align: 'center', outline: OUT });
-      F.draw(ctx, '(C) 1994 SUNNY BEACH ARCADE CO.', 240, 310, '#b0a0c0', { align: 'center' });
+      F.draw(ctx, 'B - WATCH THE AUTOPILOT PLAY', 240, 310, '#80f0ff', { align: 'center' });
     },
 
     // ---------------------------------------------------------------- pause

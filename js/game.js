@@ -27,6 +27,7 @@
       this.castle = new SD.Castle();
       this.player = new SD.Player();
       this.events = new SD.EventManager();
+      this.bot = new SD.Bot(this);
       this.hiScore = parseInt(SD.storage.get('sd_hiscore', '0'), 10) || 0;
       this.state = 'title';
       this.time = 0;
@@ -107,6 +108,7 @@
       this.castle.reset();
       this.player.reset();
       this.events.reset();
+      this.bot.reset();
       this.fx.reset();
       this.clearEntities();
       this.score = 0;
@@ -141,6 +143,10 @@
       const inp = this.input;
       SD.Audio.update();
       if (inp.wasPressed('mute')) SD.Audio.toggleMute();
+      if (inp.wasPressed('bot')) {
+        if (this.state === 'title' || this.state === 'gameover') { this.newGame(); this.bot.toggle(true); return; }
+        if (this.state === 'playing' || this.state === 'tally') this.bot.toggle();
+      }
       switch (this.state) {
         case 'title':
           this.time += dt;
@@ -164,7 +170,7 @@
           this.tally.t += dt;
           if (Math.floor(this.tally.t / 0.35) !== Math.floor((this.tally.t - dt) / 0.35) && this.tally.t / 0.35 <= this.tally.lines.length + 1) SD.Audio.play('pickup');
           this.fx.update(dt);
-          if (inp.wasPressed('action') || inp.wasPressed('start')) this.advanceTally();
+          if (inp.wasPressed('action') || inp.wasPressed('start') || (this.bot.on && this.tally.t > 3.5)) this.advanceTally();
           break;
         case 'collapse':
           this.time += dt;
@@ -176,7 +182,8 @@
           this.world.update(dt, this);
           this.tide.update(dt, this);
           this.fx.update(dt);
-          if (this.overT > 1.5 && (inp.wasPressed('action') || inp.wasPressed('start'))) this.newGame();
+          if (this.overT > 1.5 && (inp.wasPressed('action') || inp.wasPressed('start'))) { this.bot.on = false; this.newGame(); }
+          else if (this.bot.on && this.overT > 6) this.newGame();
           else if (this.overT > 1.5 && inp.wasPressed('pause')) { this.state = 'title'; SD.Audio.startMusic(); this.tide.reset(); }
           break;
       }
@@ -195,6 +202,7 @@
       this.tide.update(dt, this);
       if (this.state !== 'playing') return; // a tide cycle just completed
       this.castle.update(dt, this);
+      if (this.bot.on) this.bot.update(dt);
       this.player.update(dt, this);
       this.events.update(dt, this);
       this.spawner(dt);

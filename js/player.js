@@ -206,7 +206,7 @@
       }
       // fill the bucket at the shoreline or a tide pool
       const pool = game.world.poolAt(this.x, this.y);
-      if (pool || game.tide.isWater(this.x, this.y - 6) || this.y < game.tide.L + 9) {
+      if (pool || game.tide.isWater(this.x, this.y - 6) || this.y < game.tide.L + 12) {
         if (!this.hasBucket) {
           if (this.fullMsgT <= 0) { game.fx.text(this.x, this.y - 26, 'A DOG HAS YOUR BUCKET!', '#ff6060'); this.fullMsgT = 1.5; }
           return null;
