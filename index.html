@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sandcastle Defender</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="480" height="320"></canvas>
+</div>
+
+<!-- Basic mobile touch controls (shown on touch devices only) -->
+<div id="touch" aria-hidden="true">
+  <div id="dpad">
+    <button class="tb" data-key="up" style="left:44px;top:0">&#9650;</button>
+    <button class="tb" data-key="left" style="left:0;top:44px">&#9664;</button>
+    <button class="tb" data-key="right" style="left:88px;top:44px">&#9654;</button>
+    <button class="tb" data-key="down" style="left:44px;top:88px">&#9660;</button>
+  </div>
+  <div id="btns">
+    <button class="tb big" data-key="action">DIG<br>ACT</button>
+    <button class="tb big" data-key="build">BUILD</button>
+    <button class="tb" data-key="sprint">RUN</button>
+    <button class="tb" data-key="trap">TRAP</button>
+    <button class="tb" data-key="pause">II</button>
+    <button class="tb" data-key="mute">&#9835;</button>
+  </div>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/font.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/world.js"></script>
+<script src="js/tide.js"></script>
+<script src="js/castle.js"></script>
+<script src="js/items.js"></script>
+<script src="js/defense.js"></script>
+<script src="js/player.js"></script>
+<script src="js/enemies.js"></script>
+<script src="js/events.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
