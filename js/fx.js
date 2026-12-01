@@ -14,6 +14,19 @@
       this.shakeMag = 0;
       this.flashT = 0;
       this.flashColor = '#fff';
+      this.listeners = [];
+    }
+    // The 3D edition listens for sand, water and debris bursts and draws them
+    // with three-nebula / three.quarks. A listener returns true when it drew
+    // the burst; those particles are tagged `lib` so the 3D view doesn't draw
+    // them twice as plain points. The 2D edition draws them all.
+    on(fn) { this.listeners.push(fn); }
+    tagged(kind, x, y, n, opts, make) {
+      const i0 = this.parts.length;
+      make();
+      let drawn = false;
+      for (const fn of this.listeners) drawn = fn(kind, x, y, n, opts) || drawn;
+      if (drawn) for (let i = i0; i < this.parts.length; i++) this.parts[i].lib = kind;
     }
     reset() {
       this.parts.length = 0;
@@ -48,8 +61,8 @@
         });
       }
     }
-    sand(x, y, n = 10, up = 80) { this.burst(x, y, n, { up }); }
-    water(x, y, n = 10) { this.burst(x, y, n, { colors: ['#ffffff', '#a8e8ff', '#58c0f0'], up: 90 }); }
+    sand(x, y, n = 10, up = 80) { this.tagged('sand', x, y, n, { up }, () => this.burst(x, y, n, { up })); }
+    water(x, y, n = 10) { this.tagged('water', x, y, n, null, () => this.burst(x, y, n, { colors: ['#ffffff', '#a8e8ff', '#58c0f0'], up: 90 })); }
     sparkle(x, y, n = 6, color) {
       for (let i = 0; i < n; i++)
         this.spawn(x + U.rand(-10, 10), y + U.rand(-6, 6), {
@@ -58,6 +71,9 @@
         });
     }
     debris(x, y, n = 18, colors) {
+      this.tagged('debris', x, y, n, { colors }, () => this.debrisParts(x, y, n, colors));
+    }
+    debrisParts(x, y, n, colors) {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, sp = U.rand(20, 80);
         this.spawn(x + U.rand(-6, 6), y + U.rand(-4, 4), {

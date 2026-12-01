@@ -61,10 +61,12 @@
       this.t += dt;
       if (this.flash > 0) this.flash -= dt;
       if (this.dying) {
+        // with Matter.js the crab is a spinning body (game.physics moves it); otherwise it slides
+        const dur = this.body ? 1.0 : 0.8;
         this.dieT += dt;
-        this.x += this.kx * dt;
-        this.z = Math.max(0, 30 * Math.sin(Math.min(1, this.dieT / 0.8) * Math.PI));
-        if (this.dieT > 0.8) this.dead = true;
+        if (!this.body) this.x += this.kx * dt;
+        this.z = Math.max(0, 30 * Math.sin(Math.min(1, this.dieT / dur) * Math.PI));
+        if (this.dieT > dur) this.dead = true;
         return;
       }
       // knockback
@@ -199,6 +201,7 @@
         this.dying = true;
         this.dieT = 0;
         this.kx = Math.cos(a) * 60;
+        if (game.physics) game.physics.tumble(this, fx, fy);
         game.onEnemyDefeated(this, this.pts, this.x, this.y - 10);
         SD.Audio.play('crabDie');
         game.fx.sand(this.x, this.y, 8);
@@ -226,10 +229,11 @@
       E(ctx, this.x, this.y + 1, w / 2, giant ? 4 : 2, 'rgba(80,40,20,0.35)');
       if (this.dying) {
         ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - this.dieT / 0.8);
-        ctx.translate(x, y - (this.z || 0) + h);
+        ctx.globalAlpha = Math.max(0, 1 - this.dieT / (this.body ? 1.0 : 0.8));
+        ctx.translate(Math.round(this.x), Math.round(this.y - (this.z || 0) - h / 2 + 1));
+        ctx.rotate(this.angle || 0);
         ctx.scale(1, -1);
-        ctx.drawImage(img, 0, 0);
+        ctx.drawImage(img, -Math.round(w / 2), -Math.round(h / 2));
         ctx.restore();
         return;
       }

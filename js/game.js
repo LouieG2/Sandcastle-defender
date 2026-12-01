@@ -28,6 +28,7 @@
       this.player = new SD.Player();
       this.events = new SD.EventManager();
       this.bot = new SD.Bot(this);
+      this.physics = new SD.Physics();
       this.hiScore = parseInt(SD.storage.get('sd_hiscore', '0'), 10) || 0;
       this.state = 'title';
       this.time = 0;
@@ -110,6 +111,7 @@
       this.events.reset();
       this.bot.reset();
       this.fx.reset();
+      this.physics.reset();
       this.clearEntities();
       this.score = 0;
       this.stage = 1;
@@ -211,6 +213,7 @@
         for (const e of list) if (!e.dead) e.update(dt, this);
         U.sweep(list);
       }
+      this.physics.update(dt, this);
       this.collectItems();
       this.fx.update(dt);
       this.stats.biggestCastle = Math.max(this.stats.biggestCastle, this.castle.size());
@@ -584,6 +587,7 @@
       const k = this.castle.keep;
       this.fx.debris(k.cx, k.cy - 10, 60);
       this.fx.sand(k.cx, k.cy, 40, 140);
+      this.physics.crumble(k, 22, 1.4);
       k.level = 0;
       k.rubble = 99;
     }
@@ -619,6 +623,7 @@
               s.level = 0;
               s.rubble = 0;
               this.fx.debris(s.cx, s.cy - 6, s.type === 'tower' ? 16 : 9);
+              this.physics.crumble(s, 3, 0.6);
               this.fx.water(s.cx, s.cy, 6);
               SD.Audio.play('collapse');
             }
@@ -632,6 +637,7 @@
           if (this.player.y < front) this.player.washed = true;
         }
       }
+      this.physics.update(dt, this);
       this.fx.update(dt);
       if (t > 6.4) {
         this.state = 'gameover';
@@ -686,6 +692,7 @@
       // depth-sorted objects
       const list = [];
       this.castle.drawables(list);
+      this.physics.drawables(list);
       for (const p of this.world.props()) list.push(p);
       for (const t of this.treasures) if (t.opened) list.push({ y: t.y, draw: (c) => t.draw(c) });
       if (!this.player.washed && this.state !== 'gameover') list.push({ y: this.player.y, draw: (c) => this.player.draw(c, S, this.time) });

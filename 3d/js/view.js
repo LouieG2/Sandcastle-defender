@@ -99,6 +99,9 @@
       this.buildProps();
       this.buildCastleLayer();
       this.buildParticles();
+      this.effects = new SD3.Effects(this.scene);
+      this.chunkGeo = new THREE.BoxGeometry(1, 1, 1);
+      this.chunkMats = new Map();
     }
 
     setSize(w, h) {
@@ -793,6 +796,7 @@
         if (c.dying) {
           r.body.rotation.z += 0.35;
           r.body.rotation.x += 0.2;
+          if (c.body) r.root.rotation.y = -c.angle; // thrown by Matter.js (js/physics.js)
         }
         const pop = c.flash > 0 ? 1.25 : 1;
         r.body.scale.setScalar(pop);
@@ -944,6 +948,7 @@
       let n = 0;
       for (const p of fx.parts) {
         if (n >= 900) break;
+        if (p.lib) continue; // drawn by three.quarks / three-nebula (effects.js)
         pos[n * 3] = X(p.x);
         pos[n * 3 + 1] = H(p.z) + 0.03;
         pos[n * 3 + 2] = Z(p.y);
@@ -956,6 +961,28 @@
       this.partGeo.setDrawRange(0, n);
       this.partGeo.attributes.position.needsUpdate = true;
       this.partGeo.attributes.color.needsUpdate = true;
+    }
+
+    // castle chunks simulated by Matter.js (js/physics.js)
+    syncChunks(game) {
+      const list = game.state === 'title' || !game.physics ? [] : game.physics.chunks;
+      this.sync('chunks', list, (c) => {
+        let mat = this.chunkMats.get(c.color);
+        if (!mat) this.chunkMats.set(c.color, (mat = new THREE.MeshLambertMaterial({ color: c.color })));
+        const mesh = new THREE.Mesh(this.chunkGeo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        const root = new THREE.Group();
+        root.add(mesh);
+        return { root, mesh };
+      }, (c, r) => {
+        const f = Math.min(1, c.life / 0.8);
+        const hgt = SD3.hpx(c.d) * f;
+        r.mesh.scale.set((c.w / 16) * f, hgt, (c.h / 16) * f);
+        r.mesh.rotation.x = c.roll;
+        r.root.position.set(X(c.x), H(c.z) + hgt / 2, Z(c.y));
+        r.root.rotation.y = -c.angle;
+      });
     }
 
     // ---------------------------------------------------------------- camera
@@ -1032,6 +1059,8 @@
       this.syncSelection(game);
       this.syncEntities(game);
       this.syncParticles(game.fx);
+      this.syncChunks(game);
+      this.effects.update(dt, game);
       this.shield.visible = game.powerActive('tidal') && (game.state === 'playing' || game.state === 'paused');
       if (this.shield.visible) {
         this.shield.material.opacity = 0.7 + 0.3 * Math.sin(this.time * 6);

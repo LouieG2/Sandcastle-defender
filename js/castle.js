@@ -320,6 +320,7 @@
       s.splats.length = 0;
       this.dirty = true;
       game.fx.debris(s.cx, s.cy - 6, s.type === 'tower' ? 26 : 16);
+      if (game.physics) game.physics.crumble(s, s.type === 'tower' || s.type === 'turret' ? 9 : 6);
       game.fx.shake(2, 0.25);
       SD.Audio.play('collapse');
       game.fx.text(s.cx, s.py - 12, name + ' COLLAPSED!', '#ff7050', { life: 1.4 });
