@@ -869,5 +869,7 @@
     }
   }
 
-  window.addEventListener('load', () => new Game());
+  SD.Game = Game;
+  // the 3D edition (3d/index.html) sets SD.NO_AUTOSTART and starts its own subclass
+  if (!SD.NO_AUTOSTART) window.addEventListener('load', () => new Game());
 })();

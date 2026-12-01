@@ -4,6 +4,22 @@ An arcade game in the style of 1994: build a sandcastle on the beach, then defen
 
 Open `index.html` in a browser. It needs no build step and no server, and it runs from `file://`. Everything is drawn with vanilla JavaScript on an HTML5 canvas, and all sound and music are synthesised live with the Web Audio API.
 
+## 3D edition
+Open `3d/index.html` for the same game in 3D, rendered with [three.js](https://threejs.org/). It also needs no build step and runs from `file://`; three.js (r149, MIT licensed) is vendored in `3d/vendor/`.
+
+The 3D edition runs the original simulation unchanged. It loads the same `js/` files for the tide, castle, enemies, events, audio and autopilot, and swaps only the renderer. The beach, sea, castle and creatures are low-poly models built from primitives in code, with real-time shadows. The rising tide and each surge reshape the 3D waterline, and big waves rise as a cresting wall of water. The pixel-art HUD, banners and menus are drawn on a transparent overlay, and build tooltips and floating score text are projected onto the 3D scene.
+
+Extra 3D controls:
+
+| Key | Action |
+| --- | --- |
+| C | Cycle camera: follow, overview, close-up (CAM button on touch devices) |
+| Mouse wheel / + / - | Zoom |
+
+Structures between the camera and the builder turn see-through so you never lose sight of yourself.
+
+3D code (`3d/js/`): `models.js` low-poly meshes · `view.js` scene, sea and tide, castle, creatures, particles and camera · `hud.js` world-anchored prompts and texts · `main.js` subclasses the original `Game` and replaces its `render()`.
+
 ## Controls
 | Key | Action |
 | --- | --- |
