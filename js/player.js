@@ -33,6 +33,7 @@
       this.vx = 0;
       this.vy = 0;
       this.splashT = 0;
+      this.braceSlot = null;
     }
 
     cap(k) {
@@ -127,6 +128,8 @@
         this.actionT = 0;
       }
 
+      this.braceSlot = this.actionKind === 'brace' && held ? this.target : null;
+
       // ---- E: build / upgrade / interact
       if (input.wasPressed('build')) {
         if (this.target) game.castle.interact(this.target, game);
@@ -156,8 +159,19 @@
       return false;
     }
 
+    // a braced structure (and its direct neighbours) takes half wave damage
+    braces(s) {
+      const b = this.braceSlot;
+      if (!b || b.level <= 0) return false;
+      return s === b || (s.type !== 'keep' && b.type !== 'keep' && Math.abs(s.c - b.c) + Math.abs(s.r - b.r) === 1);
+    }
+
     contextAction(game) {
       const t = this.target;
+      // brace against an incoming wave
+      if (t && t.level > 0 && t.type !== 'moat' && t.type !== 'deco' && game.tide.waveThreat(t)) {
+        return { kind: 'brace', dur: 99, run: () => {} };
+      }
       // repair a damaged structure
       if (t && t.level > 0 && t.type !== 'moat' && t.hp < t.maxHp) {
         if (this.inv.sand <= 0) {
@@ -266,6 +280,7 @@
       if (this.moving) frame = [0, 1, 0, 2][Math.floor(this.walkT * 9) % 4];
       let bob = this.moving && frame !== 0 ? -1 : 0;
       if (this.actionT > 0) bob = Math.floor(time * 12) % 2 ? 1 : 0;
+      const jit = this.actionKind === 'brace' ? (Math.floor(time * 30) % 2 ? 1 : -1) : 0;
       const img = sprites.player[this.dir][frame];
       if (this.inWater) {
         // only the upper body shows while wading
@@ -274,7 +289,14 @@
         ctx.fillStyle = 'rgba(255,255,255,0.8)';
         ctx.fillRect(x - r, y - 1, r * 2, 1);
       } else {
-        ctx.drawImage(img, x - 6, y - 16 + bob);
+        ctx.drawImage(img, x - 6 + jit, y - 16 + bob);
+        if (jit) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x - 9, y - 12, 2, 1);
+          ctx.fillRect(x + 8, y - 12, 2, 1);
+          ctx.fillRect(x - 10, y - 9, 2, 1);
+          ctx.fillRect(x + 9, y - 9, 2, 1);
+        }
       }
       if (!this.hasBucket) {
         // no bucket! show an empty hand with a sad little sweat drop
@@ -301,6 +323,17 @@
     }
 
     drawUI(ctx, game) {
+      if (this.braceSlot) {
+        const b = this.braceSlot, t = game.time;
+        ctx.fillStyle = Math.floor(t * 10) % 2 ? '#80ffb0' : '#ffffff';
+        const h = b.def.h[b.level] || 0;
+        ctx.fillRect(b.px, b.py - h - 2, b.pw, 1);
+        ctx.fillRect(b.px, b.py + b.ph - 1, b.pw, 1);
+        ctx.fillRect(b.px, b.py - h - 2, 1, b.ph + h + 2);
+        ctx.fillRect(b.px + b.pw - 1, b.py - h - 2, 1, b.ph + h + 2);
+        SD.Font.draw(ctx, 'BRACE!', this.x, this.y - 28, '#80ffb0', { align: 'center', outline: '#201028' });
+        return;
+      }
       // action progress bar
       if (this.actionT > 0 && this.actionKind) {
         const k = Math.min(1, this.actionT / (this.actionDur || 1));

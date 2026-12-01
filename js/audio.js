@@ -161,7 +161,7 @@
     }
 
     // ---- sound effects
-    play(name) {
+    play(name, arg) {
       if (!this.ctx || this.muted) return;
       const now = this.ctx.currentTime;
       // throttle identical sounds so swarms don't clip
@@ -310,6 +310,12 @@
         case 'steal':
           this.tone(1000, 0.15, { type: 'square', slide: 300, vol: 0.12 });
           break;
+        case 'combo': {
+          const f = 523 * Math.pow(2, ((arg || 2) - 2) * 2 / 12);
+          this.tone(f, 0.08, { type: 'square', vol: 0.11 });
+          this.tone(f * 1.5, 0.12, { type: 'square', vol: 0.1, delay: 0.06 });
+          break;
+        }
         case 'splat':
           this.noise(0.12, { freq: 600, vol: 0.25 });
           break;

@@ -38,7 +38,7 @@
         this.dead = true;
         game.fx.water(this.x, this.y, 8);
         SD.Audio.play('splash');
-        for (const c of game.crabs) if (!c.dead && !c.dying && U.dist(c.x, c.y, this.x, this.y) < 9 + c.radius) c.hit(1, game, this.x, this.y, 'cannon');
+        for (const c of game.crabs) if (!c.dead && !c.dying && !c.under && U.dist(c.x, c.y, this.x, this.y) < 9 + c.radius) c.hit(1, game, this.x, this.y, 'cannon');
         for (const g of game.gulls) if (!g.dead && U.dist(g.x, g.y, this.x, this.y) < 14) g.scare(game, true);
       }
     }
@@ -70,7 +70,7 @@
         return;
       }
       for (const c of game.crabs) {
-        if (c.dead || c.dying || c.trapped > 0) continue;
+        if (c.dead || c.dying || c.trapped > 0 || c.under) continue;
         if (U.dist(c.x, c.y, this.x, this.y) < 7 + c.radius * 0.3) {
           if (c.type === 'giant') {
             this.dead = true;
@@ -123,7 +123,7 @@
       }
       if (this.armed > 0) { this.armed -= dt; return; }
       let trigger = false;
-      for (const c of game.crabs) if (!c.dead && !c.dying && U.dist(c.x, c.y, this.x, this.y) < 11 + c.radius) trigger = true;
+      for (const c of game.crabs) if (!c.dead && !c.dying && !c.under && U.dist(c.x, c.y, this.x, this.y) < 11 + c.radius) trigger = true;
       for (const k of game.kids) if (!k.dead && k.state !== 'flee' && U.dist(k.x, k.y, this.x, this.y) < 9) trigger = true;
       for (const d of game.dogs) if (!d.dead && d.type !== 'helper' && U.dist(d.x, d.y, this.x, this.y) < 10) trigger = true;
       if (trigger) this.explode(game);
@@ -158,7 +158,8 @@
 
   // seagull "surprise" falling from above
   class Dropping {
-    constructor(x, y, z, slot) {
+    constructor(x, y, z, slot, dmg = 3) {
+      this.dmg = dmg;
       this.x = x;
       this.y = y;
       this.z = z;
@@ -174,7 +175,7 @@
         game.fx.burst(this.x, this.y, 5, { colors: ['#ffffff', '#e0e0d0'], up: 30, z: this.z });
         if (this.slot && this.slot.level > 0) {
           if (this.slot.splats.length < 6) this.slot.splats.push([U.randi(2, this.slot.pw - 4), U.randi(1, 8)]);
-          game.castle.damage(this.slot, 3, game, 'gull');
+          game.castle.damage(this.slot, this.dmg, game, 'gull');
           game.fx.text(this.x, this.y - 20, 'SPLAT!', '#ffffff');
         } else if (game.player && U.dist(game.player.x, game.player.y, this.x, this.y) < 8) {
           game.fx.text(this.x, this.y - 26, 'EWW!', '#ffffff');

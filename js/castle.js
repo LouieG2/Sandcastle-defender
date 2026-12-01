@@ -284,7 +284,7 @@
       if ((source === 'wave' || source === 'tide') && game.powerActive('tidal')) return;
       const dmg = amount * this.damageMult(s, game);
       s.hp -= dmg;
-      s.hitT = 0.15;
+      if (dmg >= 2) s.hitT = 0.15; // flash on real impacts, not on every nibble
       game.stats.damageTaken += dmg;
       game.cycleStats.damage += dmg;
       if (!silent && dmg >= 4) game.fx.text(s.cx + U.rand(-4, 4), s.py - 6, '-' + Math.round(dmg), '#ff8060', { life: 0.7 });
@@ -298,6 +298,15 @@
         return;
       }
       game.fx.water(s.cx, s.py + 4, 8);
+      if (game.player.braces(s)) {
+        dmg *= 0.5;
+        if (s === game.player.braceSlot) {
+          game.fx.text(s.cx, s.py - 16, 'BRACED!', '#80ffb0', { life: 0.8 });
+          game.fx.sparkle(s.cx, s.py, 6, '#80ffb0');
+          game.addScore(15);
+          SD.Audio.play('thud');
+        }
+      }
       this.damage(s, dmg, game, 'wave');
     }
     absorbOf(s) {
@@ -432,7 +441,7 @@
       const ox = s.cx, oy = s.py - s.def.h[s.level] + 4;
       let target = null, bd = range;
       for (const c of game.crabs) {
-        if (c.dead || c.dying) continue;
+        if (c.dead || c.dying || c.under) continue;
         const d = U.dist(ox, s.cy, c.x, c.y);
         if (d < bd) { bd = d; target = c; }
       }

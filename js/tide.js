@@ -79,6 +79,13 @@
     isWater(x, y) { return y < this.frontAt(x) + 1; }
     isDeep(x, y) { return y < this.L - 6; }
     advancing() { return this.wave && this.wave.t / this.wave.dur < 0.42; }
+    // a wave is rolling in toward this structure right now (time to brace!)
+    waveThreat(s) {
+      if (this.bigWaveT >= 0 && this.bigWaveT < 1.5) return true;
+      if (!this.wave || this.phase === 'low') return false;
+      if (this.wave.t / this.wave.dur > 0.5) return false;
+      return this.frontAt(s.cx) > s.py - 56 && s.py < this.L + this.wave.amp + 8;
+    }
 
     spawnWave(big) {
       const amp = big ? this.ampHigh + 95 : this.phaseAmp() * U.rand(0.65, 1.0);

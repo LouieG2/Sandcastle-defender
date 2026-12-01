@@ -12,6 +12,7 @@
     blue: { hp: 1, speed: 40, dps: 2.6, radius: 5, pts: 75 },
     armor: { hp: 3, speed: 16, dps: 2.2, radius: 5, pts: 150 },
     giant: { hp: 14, speed: 13, dps: 0, radius: 11, pts: 1000 },
+    burrow: { hp: 2, speed: 24, dps: 2.2, radius: 5, pts: 120 },
   };
 
   class Crab {
@@ -40,6 +41,8 @@
       this.dying = false;
       this.vx = 0;
       this.vy = 0;
+      this.under = false;
+      this.burrowed = false;
     }
 
     update(dt, game) {
@@ -77,6 +80,16 @@
         if (this.y < game.tide.L - 10 || this.y < 8) this.dead = true;
         return;
       }
+      // burrowing crabs tunnel under the walls into the courtyard
+      if (this.type === 'burrow') {
+        if (this.under) { this.updateUnder(dt, game); return; }
+        if (!this.burrowed) {
+          const k = castle.keep;
+          const dk = U.dist(this.x, this.y, k.cx, k.cy);
+          const blocked = this.next && castle.isSolid(castle.slotAt(this.next.c, this.next.r), true);
+          if ((blocked && dk < 150) || dk < 70) { this.startBurrow(game); return; }
+        }
+      }
       const c = SD.colOf(this.x), r = SD.rowOf(this.y);
       if (!this.next) this.next = castle.nextStep(c, r, this.bias);
       if (!this.next) return;
@@ -113,6 +126,40 @@
       if (this.moveTo(tx, ty, sp, dt) < 2) this.next = null;
     }
 
+    startBurrow(game) {
+      const castle = game.castle, k = castle.keep;
+      let best = null, bd = 1e9;
+      for (let c = k.c - 1; c <= k.c + k.w; c++)
+        for (let r = k.r - 1; r <= k.r + k.h; r++) {
+          const s = castle.slotAt(c, r);
+          if (s === k || castle.isSolid(s, true)) continue;
+          const x = SD.tileX(c) + 8, y = SD.tileY(r) + 8;
+          const d = U.dist(this.x, this.y, x, y);
+          if (d < bd) { bd = d; best = { x, y }; }
+        }
+      this.burrowed = true;
+      if (!best) return;
+      this.under = true;
+      this.attacking = null;
+      this.target = best;
+      game.fx.sand(this.x, this.y, 12, 70);
+      game.fx.text(this.x, this.y - 12, 'BURROWING!', '#e8c070', { life: 0.8 });
+      SD.Audio.play('dig');
+    }
+    updateUnder(dt, game) {
+      const d = this.moveTo(this.target.x, this.target.y, 22, dt);
+      if (U.chance(dt * 14)) game.fx.spawn(this.x + U.rand(-3, 3), this.y, { z: 1, vz: U.rand(15, 40), vx: U.rand(-15, 15), life: 0.4, color: U.choice(['#e8c070', '#c8a050']) });
+      if (U.chance(dt * 3)) SD.Audio.play('dig');
+      if (d < 2) this.surface(game);
+    }
+    surface(game) {
+      this.under = false;
+      this.next = null;
+      game.fx.sand(this.x, this.y, 16, 110);
+      game.fx.text(this.x, this.y - 14, 'POP!', '#ffe080', { life: 0.7 });
+      SD.Audio.play('boing');
+    }
+
     moveTo(tx, ty, sp, dt) {
       const dx = tx - this.x, dy = ty - this.y;
       const d = Math.hypot(dx, dy);
@@ -130,6 +177,7 @@
 
     hit(dmg, game, fx, fy, source) {
       if (this.dying || this.dead) return;
+      if (this.under) this.surface(game); // bonked right out of the ground
       this.hp -= dmg;
       this.flash = 0.12;
       const a = Math.atan2(this.y - fy, this.x - fx);
@@ -167,6 +215,15 @@
       if (this.flash > 0) img = giant ? sprites.crabFlashGiant[f] : sprites.crabFlash[f];
       const w = img.width, h = img.height;
       const x = Math.round(this.x - w / 2), y = Math.round(this.y - h + 1);
+      if (this.under) {
+        // a little travelling mound of sand
+        const wob = Math.floor(this.t * 10) % 2;
+        E(ctx, this.x, this.y, 7, 3, 'rgba(110,70,30,0.35)');
+        E(ctx, this.x, this.y - 1 - wob, 6, 3, '#d8b060');
+        E(ctx, this.x - 1, this.y - 2 - wob, 3, 1.5, '#f8e0a0');
+        if (Math.floor(this.t * 6) % 3 === 0) { ctx.fillStyle = '#e04030'; ctx.fillRect(Math.round(this.x) + 3, Math.round(this.y) - 4, 2, 1); }
+        return;
+      }
       E(ctx, this.x, this.y + 1, w / 2, giant ? 4 : 2, 'rgba(80,40,20,0.35)');
       if (this.dying) {
         ctx.save();
@@ -203,14 +260,24 @@
 
   // ================================================================ SEAGULL
   class Gull {
-    constructor(game) {
+    constructor(game, opts = {}) {
       const fromLeft = U.chance(0.5);
       this.x = fromLeft ? -14 : SD.W + 14;
       this.y = U.rand(Math.max(40, game.tide.L + 10), 230);
       this.z = U.rand(26, 38);
       this.vx = (fromLeft ? 1 : -1) * U.rand(40, 60);
+      this.bomber = !!opts.bomber;
+      if (this.bomber) {
+        this.x = opts.x;
+        this.y = opts.y;
+        this.vx = opts.vx;
+        this.z = 22;
+        this.leader = !!opts.leader;
+        this.flock = opts.flock;
+        this.dropT = U.rand(0, 0.3);
+      }
       this.vy = 0;
-      this.state = 'cruise';
+      this.state = this.bomber ? 'bomb' : 'cruise';
       this.t = Math.random() * 4;
       this.loot = null;
       this.poopCd = U.rand(1, 3);
@@ -224,7 +291,7 @@
       const scare = game.powerActive('scarecrow');
       if (this.state !== 'flee') {
         if (scare && dP < 90) { this.scare(game, false, true); return; }
-        if (game.castle.repelsGull(this.x, this.y) && this.state === 'cruise') { this.scare(game, false, true); return; }
+        if (!this.bomber && game.castle.repelsGull(this.x, this.y) && this.state === 'cruise') { this.scare(game, false, true); return; }
         // running at a gull scares it off
         if (dP < 34 && p.moving && this.z < 30) {
           const dot = (this.x - p.x) * p.vx + (this.y - p.y) * p.vy;
@@ -234,6 +301,19 @@
       this.squawkT -= dt;
       if (this.squawkT <= 0) { this.squawkT = U.rand(3, 7); if (this.state !== 'flee') SD.Audio.play('squawk'); }
       switch (this.state) {
+        case 'bomb': {
+          this.x += this.vx * dt;
+          this.dropT -= dt;
+          if (this.dropT <= 0) {
+            const s = game.castle.slotAtPx(this.x, this.y);
+            if (s && s.level > 0 && s.type !== 'moat') {
+              game.projectiles.push(new SD.Dropping(this.x, this.y, this.z, s, 4));
+              this.dropT = 0.35;
+            } else this.dropT = 0.05;
+          }
+          if (this.x < -40 || this.x > SD.W + 40) this.dead = true;
+          break;
+        }
         case 'cruise': {
           this.x += this.vx * dt;
           this.y += Math.sin(this.t * 1.8) * 12 * dt;
@@ -320,6 +400,19 @@
         this.loot = null;
       }
       if (!wasFleeing && !quiet) game.onEnemyDefeated(this, 25, this.x, this.y - this.z - 6);
+      // swatting the leader scatters the whole formation
+      if (this.bomber && this.leader && !wasFleeing && this.flock) {
+        let n = 0;
+        for (const m of this.flock) {
+          if (m === this || m.dead || m.state !== 'bomb') continue;
+          m.flyAway();
+          m.vx *= 1.3;
+          n++;
+        }
+        game.fx.text(this.x, this.y - this.z - 16, 'FORMATION BROKEN!', '#80ffb0', { life: 1.4 });
+        game.addScore(50 * (n + 1), this.x, this.y - this.z - 26);
+        SD.Audio.play('powerup');
+      }
     }
     draw(ctx, sprites) {
       const x = Math.round(this.x), y = Math.round(this.y - this.z);
@@ -349,6 +442,11 @@
       ctx.fillRect(x + 4 * dir, y - 2, 1, 1);
       ctx.fillStyle = '#f8a020';
       ctx.fillRect(x + 6 * dir - (dir > 0 ? 0 : 1), y - 1, 2, 1);
+      if (this.bomber && this.state === 'bomb') {
+        // flight goggles / leader's red cap
+        ctx.fillStyle = this.leader ? '#e83030' : '#404858';
+        ctx.fillRect(x + 3 * dir - 1, y - 3, 3, 1);
+      }
       if (this.loot) {
         const icon = sprites.icon[this.loot.kind];
         if (icon) ctx.drawImage(icon, x + 6 * dir - 4, y);

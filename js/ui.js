@@ -217,7 +217,8 @@
         cost = info.cost;
       }
       const damaged = s.level > 0 && s.type !== 'moat' && s.hp < s.maxHp;
-      const line2 = damaged ? 'HOLD SPACE: REPAIR' : null;
+      const bracing = s.level > 0 && s.type !== 'moat' && s.type !== 'deco' && game.tide.waveThreat(s);
+      const line2 = bracing ? 'WAVE! HOLD SPACE: BRACE' : damaged ? 'HOLD SPACE: REPAIR' : null;
       let w2 = F.measure(line1);
       if (cost && Object.keys(cost).length) w2 = Math.max(w2, costWidth(cost));
       if (line2) w2 = Math.max(w2, F.measure(line2) + 10);
@@ -243,8 +244,11 @@
         ry += 9;
       }
       if (line2) {
-        ctx.drawImage(S.icon.sand, bx + 4, ry - 2);
-        F.draw(ctx, line2, bx + 14, ry, '#80ff90');
+        if (bracing) F.draw(ctx, line2, bx + 4, ry, Math.floor(t * 8) % 2 ? '#80ffb0' : '#ffffff');
+        else {
+          ctx.drawImage(S.icon.sand, bx + 4, ry - 2);
+          F.draw(ctx, line2, bx + 14, ry, '#80ff90');
+        }
       }
     },
 
@@ -282,13 +286,33 @@
       else if (game.stats.built === 0) msg = 'STAND BY A FLASHING PLOT NEAR THE CASTLE AND PRESS E';
       else if (p.inv.water === 0 && game.stats.built < 4) msg = 'HOLD SPACE IN THE SEA OR A TIDE POOL TO FILL YOUR BUCKET';
       else if (game.crabs.length > 0 && game.stats.enemies === 0) msg = 'BONK CRABS WITH SPACE BEFORE THEY NIBBLE YOUR WALLS!';
-      else if (game.tide.phase !== 'low') msg = 'HOLD SPACE NEXT TO DAMAGED WALLS TO REPAIR THEM WITH SAND';
+      else if (game.tide.phase !== 'low') msg = Math.floor(game.time / 4) % 2 ? 'HOLD SPACE BY A WALL AS A WAVE HITS TO BRACE IT!' : 'HOLD SPACE NEXT TO DAMAGED WALLS TO REPAIR THEM WITH SAND';
       else if (game.stats.built < 6) msg = 'UPGRADE WALLS & TOWERS - WAVES HIT THE FRONT FIRST!';
       if (!msg) return;
       const w = F.measure(msg) + 10;
       ctx.fillStyle = 'rgba(24,12,40,0.7)';
       ctx.fillRect(240 - w / 2, SD.HUD_TOP + 3, w, 9);
       F.draw(ctx, msg, 240, SD.HUD_TOP + 5, Math.floor(game.time * 2) % 2 ? '#ffffff' : '#ffe080', { align: 'center' });
+    },
+
+    drawCombo(ctx, game) {
+      const c = game.combo;
+      if (!c || c.n < 2 || c.t <= 0) return;
+      const t = game.time;
+      const mult = Math.min(8, c.n);
+      const s = c.pop > 0 ? 3 : 2;
+      const str = 'X' + mult + (c.n > 8 ? '+' : '') + ' COMBO!';
+      const x = SD.W - 64, y = SD.HUD_TOP + 6;
+      const cols = ['#ffe040', '#ff8040', '#ff4080', '#80f0ff'];
+      let cx = x - F.measure(str, s) / 2;
+      for (let i = 0; i < str.length; i++) {
+        F.draw(ctx, str[i], cx, y + Math.round(Math.sin(t * 14 + i * 0.8) * 1.5), cols[(i + Math.floor(t * 10)) % 4], { scale: s, outline: OUT });
+        cx += 4 * s;
+      }
+      ctx.fillStyle = OUT;
+      ctx.fillRect(x - 21, y + 5 * s + 3, 42, 3);
+      ctx.fillStyle = '#ffe040';
+      ctx.fillRect(x - 20, y + 5 * s + 4, Math.round(40 * c.t / 2.2), 1);
     },
 
     drawWarnings(ctx, game) {
@@ -441,6 +465,7 @@
         ['BIGGEST CASTLE', 'SIZE ' + st.biggestCastle],
         ['STRUCTURES BUILT', String(st.built)],
         ['ENEMIES DEFEATED', String(st.enemies)],
+        ['BEST COMBO', 'X' + (st.bestCombo || 0)],
         ['HIGH SCORE', U.pad(game.hiScore, 7)],
       ];
       rows.forEach(([a, b], i) => {

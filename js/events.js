@@ -13,6 +13,7 @@
     dogStampede: { title: 'DOG STAMPEDE!', sub: 'WHO LET THE DOGS OUT?', color: '#e0a040' },
     storm: { title: 'STORM WARNING!', sub: 'WIND AND HUGE WAVES THIS TIDE!', color: '#a0a0ff' },
     treasure: { title: 'TREASURE DISCOVERY!', sub: 'DIG UP THE X WITH SPACE!', color: '#ffd020' },
+    bombingRun: { title: 'BOMBING RUN!', sub: 'SWAT THE LEAD GULL TO SCATTER THE FLOCK!', color: '#ff6060' },
   };
 
   class EventManager {
@@ -39,14 +40,14 @@
         this.plan.push({ at: 32, kind: 'treasure', phase: 'low' });
         return;
       }
-      const pool = [['crabArmy', 3], ['gullConvention', 3], ['beachParty', cyc >= 2 ? 2 : 0], ['dogStampede', 2], ['treasure', 2]];
+      const pool = [['crabArmy', 3], ['gullConvention', 3], ['beachParty', cyc >= 2 ? 2 : 0], ['dogStampede', 2], ['treasure', 2], ['bombingRun', cyc >= 3 ? 2 : 0]];
       if (cyc >= 3) pool.push(['storm', 2]);
       const first = U.weighted(pool.filter((p) => p[1] > 0 && p[0] !== this.history[this.history.length - 1]));
       this.plan.push({ at: U.rand(8, 22), kind: first, phase: 'low' });
       this.history.push(first);
       if (cyc >= 3 && (U.chance(0.4) || cyc % 3 === 0)) this.plan.push({ at: 0.5, kind: 'bigWave', phase: 'incoming' });
       if (cyc >= 4) {
-        const second = U.weighted([['crabArmy', 3], ['gullConvention', 1], ['dogStampede', 1], ['storm', cyc >= 5 ? 1 : 0]].filter((p) => p[1] > 0));
+        const second = U.weighted([['crabArmy', 3], ['gullConvention', 1], ['dogStampede', 1], ['bombingRun', 2], ['storm', cyc >= 5 ? 1 : 0]].filter((p) => p[1] > 0));
         this.plan.push({ at: U.rand(2, 8), kind: second, phase: 'high' });
       }
       if (cyc >= 5 && U.chance(0.5)) this.plan.push({ at: U.rand(4, 12), kind: 'treasure', phase: 'outgoing' });
@@ -113,7 +114,7 @@
           for (let i = 0; i < n; i++) {
             this.later(() => {
               if (game.state !== 'playing') return;
-              const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 3 : 0], ['armor', cyc >= 3 ? 2 : 0]].filter((p) => p[1] > 0));
+              const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 3 : 0], ['armor', cyc >= 3 ? 2 : 0], ['burrow', cyc >= 4 ? 2 : 0]].filter((p) => p[1] > 0));
               game.spawnCrab(type);
             }, i * 0.28);
           }
@@ -145,6 +146,10 @@
           game.world.stormOn = true;
           game.tide.storm = true;
           this.windT = 2;
+          break;
+        case 'bombingRun':
+          game.startBombingRun();
+          if (cyc >= 4) this.later(() => game.state === 'playing' && game.startBombingRun(), 3.5);
           break;
         case 'treasure': {
           let x, y, tries = 0;

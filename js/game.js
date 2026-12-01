@@ -51,7 +51,7 @@
     }
 
     freshStats() {
-      return { built: 0, enemies: 0, damageTaken: 0, highestStage: 1, biggestCastle: 0, tides: 0 };
+      return { built: 0, enemies: 0, damageTaken: 0, highestStage: 1, biggestCastle: 0, tides: 0, bestCombo: 0 };
     }
     clearEntities() {
       this.crabs = [];
@@ -64,6 +64,8 @@
       this.treasures = [];
       this.traps = [];
       this.projectiles = [];
+      this.bombRuns = [];
+      this.combo = { n: 0, t: 0 };
     }
 
     resize() {
@@ -119,7 +121,7 @@
       this.cycleStats = { enemies: 0, damage: 0 };
       this.newHigh = false;
       this.tally = null;
-      this.spawn = { crab: 14, gull: 16, kid: 28, dog: 45, ball: 50, pickup: 1, power: 20, deposit: 0, giantDone: false, depositPower: false };
+      this.spawn = { crab: 14, gull: 16, kid: 28, dog: 45, ball: 50, pickup: 1, power: 20, deposit: 0, giantDone: false, depositPower: false, bomb: 45 };
       for (let i = 0; i < 10; i++) this.spawnMaterial();
       this.events.planCycle(this);
       this.state = 'playing';
@@ -202,6 +204,18 @@
       this.tide.update(dt, this);
       if (this.state !== 'playing') return; // a tide cycle just completed
       this.castle.update(dt, this);
+      if (this.combo.t > 0) {
+        this.combo.t -= dt;
+        if (this.combo.t <= 0) this.combo.n = 0;
+      }
+      if (this.combo.pop > 0) this.combo.pop -= dt;
+      // crabs ride in on the foam of each wave
+      const w = this.tide.wave;
+      if (w && !w.dropped && w.t / w.dur >= 0.42) {
+        w.dropped = true;
+        this.waveCrabs(w);
+      }
+      this.updateBombRuns(dt);
       if (this.bot.on) this.bot.update(dt);
       this.player.update(dt, this);
       this.events.update(dt, this);
@@ -226,12 +240,11 @@
       // crabs come with the tide
       sp.crab -= dt;
       if (sp.crab <= 0) {
-        const mult = ph === 'low' ? 2.4 : ph === 'outgoing' ? 1.6 : 1;
+        const mult = ph === 'low' ? 2.4 : ph === 'outgoing' ? 1.6 : ph === 'high' ? 1.5 : 1;
         sp.crab = Math.max(1.1, 6 - 0.45 * cyc) * mult * (cyc === 1 ? 1.5 : 1) * U.rand(0.7, 1.3);
         const cap = cyc === 1 && ph === 'low' ? 3 : 4 + cyc * 2;
         if (this.crabs.length < cap && !this.powerActive('repellent')) {
-          const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 2 + cyc * 0.5 : 0], ['armor', cyc >= 3 ? 1 + cyc * 0.3 : 0]].filter((w) => w[1] > 0));
-          this.spawnCrab(type);
+          this.spawnCrab(this.crabType(cyc));
         }
       }
       if (!sp.giantDone && ph === 'high' && this.tide.t > 4 && cyc >= 4 && (cyc % 2 === 0 || this.stage >= 5)) {
@@ -262,6 +275,15 @@
           const t = U.weighted([['runner', 3], ['digger', cyc >= 2 ? 2 : 0], ['helper', 2], ['thief', cyc >= 2 && this.player.hasBucket ? 2 : 0]].filter((w) => w[1] > 0));
           this.dogs.push(new SD.Dog(this, t));
           SD.Audio.play('bark');
+        }
+      }
+      // seagull bombing runs
+      sp.bomb -= dt;
+      if (sp.bomb <= 0) {
+        sp.bomb = Math.max(18, 42 - cyc * 3) * U.rand(0.8, 1.2);
+        if (cyc >= 4 && ph !== 'low' && !this.bombRuns.length) {
+          this.startBombingRun();
+          this.fx.banner('BOMBING RUN!', 'SWAT THE LEAD GULL TO SCATTER THE FLOCK!', '#ff6060', 2.2);
         }
       }
       // beach ball
@@ -304,9 +326,83 @@
       }
     }
 
-    spawnCrab(type) {
-      const x = U.rand(16, SD.W - 16);
-      const y = Math.max(6, this.tide.L - U.rand(4, 14));
+    crabType(cyc) {
+      return U.weighted([['red', 6], ['blue', cyc >= 2 ? 2 + cyc * 0.5 : 0], ['armor', cyc >= 3 ? 1 + cyc * 0.3 : 0], ['burrow', cyc >= 4 ? 1 + cyc * 0.2 : 0]].filter((w) => w[1] > 0));
+    }
+
+    waveCrabs(w) {
+      const ph = this.tide.phase, cyc = this.tide.cycle;
+      if (ph === 'low' || this.powerActive('repellent')) return;
+      let n;
+      if (w.big) n = 4 + Math.floor(cyc / 2);
+      else if (cyc === 1) n = ph === 'high' && U.chance(0.5) ? 1 : 0;
+      else if (ph === 'incoming') n = U.chance(cyc >= 4 ? 0.6 : 0.35) ? 1 : 0;
+      else if (ph === 'outgoing') n = U.chance(0.3) ? 1 : 0;
+      else n = U.chance(0.75) ? Math.min(3, 1 + Math.floor((cyc - 1) / 3)) : 0;
+      const cap = 8 + cyc * 3;
+      for (let i = 0; i < n && this.crabs.length < cap; i++) {
+        const x = U.rand(20, SD.W - 20);
+        let y = this.tide.frontAt(x) - 3;
+        // never drop crabs inside the walls: land them in front of the castle instead
+        if (x > 140 && x < 340) y = Math.min(y, 88);
+        for (const o of this.castle.slots) if (o.ring === 'outpost' && Math.abs(o.cx - x) < 14 && y > o.py - 6) y = Math.min(y, o.py - 6);
+        const c = this.spawnCrab(w.big && i === 0 && cyc >= 4 ? 'giant' : this.crabType(cyc), x, y);
+        c.kx = 0;
+        c.ky = 40; // tumbling out of the surf
+        this.fx.water(c.x, c.y, 8);
+      }
+      if (n > 0) SD.Audio.play('splash');
+    }
+
+    // ---- seagull bombing runs: a warning strip, then a V formation sweeps across
+    startBombingRun() {
+      const dir = U.chance(0.5) ? 1 : -1;
+      this.bombRuns.push({ y: Math.round(U.rand(132, 244)), dir, t: 2.2 });
+      SD.Audio.play('squawk');
+    }
+    updateBombRuns(dt) {
+      for (const r of this.bombRuns) {
+        r.t -= dt;
+        if (r.t > 0) continue;
+        r.dead = true;
+        const flock = [];
+        const x0 = r.dir > 0 ? -14 : SD.W + 14;
+        const offs = [[0, 0], [1, -9], [1, 9], [2, -18], [2, 18]];
+        for (const [k, oy] of offs) {
+          const g = new SD.Gull(this, { bomber: true, x: x0 - r.dir * 13 * k, y: r.y + oy, vx: r.dir * 92, leader: k === 0, flock });
+          flock.push(g);
+          this.gulls.push(g);
+        }
+        SD.Audio.play('squawk');
+      }
+      U.sweep(this.bombRuns);
+    }
+    drawBombRuns(ctx) {
+      for (const r of this.bombRuns) {
+        const blink = Math.floor(this.time * 8) % 2;
+        ctx.fillStyle = 'rgba(255,40,40,' + (blink ? 0.16 : 0.1) + ')';
+        ctx.fillRect(0, r.y - 20, SD.W, 40);
+        ctx.fillStyle = blink ? '#ff4040' : '#ffe040';
+        const off = Math.floor(this.time * 40) % 12;
+        for (let x = -12 + (r.dir > 0 ? off : 12 - off); x < SD.W; x += 12) {
+          ctx.fillRect(x, r.y - 20, 6, 2);
+          ctx.fillRect(x, r.y + 18, 6, 2);
+        }
+        // chevrons pointing the way the flock will fly
+        for (let i = 0; i < 3; i++) {
+          const cx = r.dir > 0 ? 14 + i * 8 + off / 2 : SD.W - 14 - i * 8 - off / 2;
+          for (let k = 0; k < 4; k++) {
+            ctx.fillRect(Math.round(cx - r.dir * k), r.y - k, 2, 1);
+            ctx.fillRect(Math.round(cx - r.dir * k), r.y + k, 2, 1);
+          }
+        }
+        if (blink) SD.Font.draw(ctx, 'INCOMING GULLS!', r.dir > 0 ? 50 : SD.W - 50, r.y - 4, '#ffffff', { align: r.dir > 0 ? 'left' : 'right', outline: '#801010' });
+      }
+    }
+
+    spawnCrab(type, px, py) {
+      const x = px !== undefined ? px : U.rand(16, SD.W - 16);
+      const y = py !== undefined ? py : Math.max(6, this.tide.L - U.rand(4, 14));
       const c = new SD.Crab(x, y, type);
       this.crabs.push(c);
       if (type === 'giant') {
@@ -490,7 +586,15 @@
     onEnemyDefeated(e, pts, x, y) {
       this.stats.enemies++;
       this.cycleStats.enemies++;
-      this.addScore(pts, x, y);
+      // chain defeats inside the combo window for a growing multiplier
+      const c = this.combo;
+      c.n = c.t > 0 ? c.n + 1 : 1;
+      c.t = 2.2;
+      c.pop = 0.25;
+      const mult = Math.min(8, c.n);
+      this.stats.bestCombo = Math.max(this.stats.bestCombo, c.n);
+      if (mult >= 2) SD.Audio.play('combo', mult);
+      this.addScore(pts * mult, x, y);
     }
     onCastleChanged() {
       this.stats.biggestCastle = Math.max(this.stats.biggestCastle, this.castle.size());
@@ -501,7 +605,7 @@
 
     onTidePhase(phase) {
       if (phase === 'incoming') {
-        this.fx.banner('TIDE COMING IN!', 'REPAIR AND REINFORCE YOUR CASTLE!', '#40c0ff', 2.6);
+        this.fx.banner('TIDE COMING IN!', 'HOLD SPACE BY A WALL AS A WAVE HITS TO BRACE IT!', '#40c0ff', 2.8);
         SD.Audio.play('alarm');
       } else if (phase === 'high') {
         this.fx.banner('HIGH TIDE!', 'HOLD THE LINE!', '#4080ff', 2.2);
@@ -666,6 +770,7 @@
       if (this.state === 'playing') {
         UI.drawTutorial(ctx, this);
         UI.drawWarnings(ctx, this);
+        UI.drawCombo(ctx, this);
       }
       this.fx.drawBanner(ctx, this.time);
       this.fx.drawFlash(ctx);
@@ -698,6 +803,7 @@
       for (const p of this.projectiles) p.draw(ctx);
       for (const g of this.gulls) g.draw(ctx, S);
       if (this.powerActive('tidal')) this.drawTidalShield(ctx);
+      this.drawBombRuns(ctx);
       this.fx.drawParticles(ctx);
       this.world.drawClouds(ctx);
       this.world.drawWeather(ctx);

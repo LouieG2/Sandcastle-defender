@@ -242,6 +242,10 @@
         if (t) return t;
       }
 
+      // 3b. brace the most battered structure in the waves' path
+      const br = this.braceTask();
+      if (br) return br;
+
       // 4. free goodies close by
       for (const pw of g.powerups) if (!pw.dead && dry(pw.y) && this.pathLen(pw.x, pw.y) < 160 && !this.banned('pw' + pw.kind)) return { kind: 'collect', ent: pw, key: 'pw' + pw.kind };
       for (const tr of g.treasures) if (!tr.opened && !this.banned('tr')) return { kind: 'treasure', tr, key: 'tr', timeout: 12, commit: true };
@@ -302,11 +306,27 @@
       });
       g.gulls.forEach((gl, i) => {
         if (gl.state === 'dive' && U.dist(gl.x, gl.y, p.x, p.y) < 50) consider(gl, 90, 'g' + i);
+        // intercept a bombing formation's leader if it's flying our way
+        if (gl.bomber && gl.leader && gl.state === 'bomb' && Math.sign(p.x - gl.x) === Math.sign(gl.vx) && Math.abs(gl.y - p.y) < 70) consider(gl, 88, 'g' + i);
       });
       g.balls.forEach((b, i) => {
         if (Math.hypot(b.vx, b.vy) > 20 && U.dist(b.x, b.y, keep.cx, keep.cy) < 110) consider(b, 45, 'ball' + i);
       });
       return best;
+    }
+
+    braceTask() {
+      const g = this.g, tide = g.tide;
+      if (tide.phase !== 'high' && !(tide.phase === 'incoming' && tide.t > tide.duration('incoming') * 0.5) && tide.bigWaveT < 0) return null;
+      const reach = tide.L + tide.ampHigh + (tide.bigWaveT >= 0 ? 90 : 4);
+      let best = null, bs = -1;
+      for (const s of g.castle.slots) {
+        if (s.level <= 0 || s.type === 'moat' || s.type === 'deco' || s.py > reach || this.banned('br' + s.id)) continue;
+        // front-line structures with the least health left matter most
+        const sc = (1 - s.hp / s.maxHp) * 2 + (s.type === 'keep' ? 3 : 0) + (reach - s.py) / 60;
+        if (sc > bs && this.standFor(s)) { bs = sc; best = s; }
+      }
+      return best ? { kind: 'brace', slot: best, key: 'br' + best.id, timeout: 6, commit: true } : null;
     }
 
     nearestCrab(maxD) {
@@ -454,6 +474,12 @@
           const s = t.slot;
           if (s.level <= 0 || s.hp >= s.maxHp * 0.98 || p.inv.sand <= 0) { t.done = true; return; }
           if (this.workAt(s)) this.keys.action = true;
+          return;
+        }
+        case 'brace': {
+          // holding SPACE braces during a wave and repairs in between
+          if (t.slot.level <= 0) { t.done = true; return; }
+          if (this.workAt(t.slot)) this.keys.action = true;
           return;
         }
         case 'build': {
