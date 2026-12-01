@@ -67,6 +67,8 @@
       if (this.state === 'playing') {
         UI.drawTutorial(ctx, this);
         UI.drawWarnings(ctx, this);
+        UI.drawCombo(ctx, this);
+        UI.drawBombAlert(ctx, this);
         HUD.cameraHint(ctx, this, view);
       }
       this.fx.drawBanner(ctx, this.time);

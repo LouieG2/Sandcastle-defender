@@ -779,7 +779,7 @@
 
       // ---- crabs
       this.sync('crabs', game.crabs, (c) => SD3.crab(c.type), (c, r) => {
-        const sink = c.trapped > 0 ? -0.08 : 0;
+        const sink = c.under ? -0.24 : c.trapped > 0 ? -0.08 : 0; // tunnelling crabs travel under the sand
         r.root.position.set(X(c.x), H(c.z || 0) + sink, Z(c.y));
         if (c.attacking && !c.dying) {
           r.yaw = angLerp(r.yaw, Math.atan2(c.attacking.cx - c.x, c.attacking.cy - c.y), 0.2);

@@ -315,6 +315,12 @@
       ctx.fillRect(x - 20, y + 5 * s + 4, Math.round(40 * c.t / 2.2), 1);
     },
 
+    drawBombAlert(ctx, game) {
+      if (!game.bombRuns || !game.bombRuns.length || Math.floor(game.time * 6) % 2) return;
+      const r = game.bombRuns[0];
+      F.draw(ctx, r.dir > 0 ? '>> GULL BOMBING RUN! >>' : '<< GULL BOMBING RUN! <<', 240, 56, '#ff5050', { align: 'center', scale: 2, outline: OUT });
+    },
+
     drawWarnings(ctx, game) {
       const tide = game.tide, t = game.time;
       if (tide.bigWaveT >= 0 && tide.bigWaveT < 10 && Math.floor(t * 4) % 2) {

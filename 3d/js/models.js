@@ -398,7 +398,7 @@
   };
 
   // ---------------------------------------------------------------- crabs
-  const CRAB_COLORS = { red: 0xe84030, blue: 0x3078e0, armor: 0xb05030, giant: 0xc02020 };
+  const CRAB_COLORS = { red: 0xe84030, blue: 0x3078e0, armor: 0xb05030, giant: 0xc02020, burrow: 0xd8a850 };
   SD3.crab = function (type) {
     const root = new THREE.Group();
     const body = new THREE.Group();

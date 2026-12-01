@@ -108,6 +108,10 @@
       if (!(p.actionT > 0 && p.actionKind)) return;
       const k = Math.min(1, p.actionT / (p.actionDur || 1));
       const a = view.projectPx(p.x, p.y, 1.35);
+      if (p.actionKind === 'brace') {
+        F.draw(ctx, 'BRACE!', Math.round(a.x), Math.round(a.y) - 4, Math.floor(game.time * 10) % 2 ? '#80ffb0' : '#ffffff', { align: 'center', outline: OUT });
+        return;
+      }
       const x = Math.round(a.x - 7), y = Math.round(a.y);
       ctx.fillStyle = '#201028';
       ctx.fillRect(x - 1, y - 1, 16, 4);
