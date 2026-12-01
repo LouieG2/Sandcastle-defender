@@ -38,6 +38,11 @@
       SD.Audio.play('menu');
     }
 
+    // on the score screen: take a curse half the time
+    pickCurse(tally) {
+      return Math.random() < 0.5 ? 2 : Math.floor(Math.random() * 2);
+    }
+
     release() {
       for (const k of BOT_KEYS) this.g.input.down[k] = false;
     }
@@ -281,7 +286,7 @@
         if (score > bs && !this.banned(key) && this.pathLen(ent.x, ent.y) < 400) { bs = score; best = { kind: 'attack', ent, key, timeout: 7, urgent: score >= 60 }; }
       };
       g.crabs.forEach((c, i) => {
-        if (c.dying || c.y < g.tide.L + 6) return;
+        if (c.dying || c.underground || c.y < g.tide.L + 6) return;
         const dk = U.dist(c.x, c.y, keep.cx, keep.cy);
         let s = 0;
         if (c.attacking) s = c.attacking.type === 'keep' ? 100 : 70;
@@ -303,6 +308,12 @@
       g.gulls.forEach((gl, i) => {
         if (gl.state === 'dive' && U.dist(gl.x, gl.y, p.x, p.y) < 50) consider(gl, 90, 'g' + i);
       });
+      g.pelicans.forEach((pe, i) => {
+        // bonk a diving pelican, or chase one flying off low with loot
+        const d = U.dist(pe.x, pe.y, p.x, p.y);
+        if (pe.state === 'dive' && pe.z < 30 && d < 70) consider(pe, 88, 'pe' + i);
+        else if (pe.state === 'flee' && pe.loot && pe.z < 26 && d < 60) consider(pe, 72, 'pe' + i);
+      });
       g.balls.forEach((b, i) => {
         if (Math.hypot(b.vx, b.vy) > 20 && U.dist(b.x, b.y, keep.cx, keep.cy) < 110) consider(b, 45, 'ball' + i);
       });
@@ -313,7 +324,7 @@
       const g = this.g;
       let best = null, bd = maxD;
       for (const c of g.crabs) {
-        if (c.dying || c.y < g.tide.L + 6) continue;
+        if (c.dying || c.underground || c.y < g.tide.L + 6) continue;
         const d = this.pathLen(c.x, c.y);
         if (d < bd) { bd = d; best = c; }
       }
@@ -440,7 +451,8 @@
       switch (t.kind) {
         case 'attack': {
           const e = t.ent;
-          if (e.dead || e.dying || e.state === 'flee' || e.state === 'leave') { t.done = true; return; }
+          const carrying = e instanceof SD.Pelican && e.loot;
+          if (e.dead || e.dying || e.underground || (e.state === 'flee' && !carrying) || e.state === 'leave') { t.done = true; return; }
           const d = U.dist(p.x, p.y - 4, e.x, e.y - 4);
           if (d > 26) { this.goTo(e.x, e.y + 2, 4); return; }
           // close in and face it

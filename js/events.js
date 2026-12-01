@@ -13,6 +13,8 @@
     dogStampede: { title: 'DOG STAMPEDE!', sub: 'WHO LET THE DOGS OUT?', color: '#e0a040' },
     storm: { title: 'STORM WARNING!', sub: 'WIND AND HUGE WAVES THIS TIDE!', color: '#a0a0ff' },
     treasure: { title: 'TREASURE DISCOVERY!', sub: 'DIG UP THE X WITH SPACE!', color: '#ffd020' },
+    rogueWaves: { title: 'ROGUE WAVES!', sub: 'A SET OF SURGES WITH NO BREAK BETWEEN THEM!', color: '#40a0ff' },
+    ripCurrent: { title: 'RIP CURRENT!', sub: 'WAVES HIT HARDEST BETWEEN THE RED FLAGS!', color: '#ff6040' },
   };
 
   class EventManager {
@@ -50,6 +52,10 @@
         this.plan.push({ at: U.rand(2, 8), kind: second, phase: 'high' });
       }
       if (cyc >= 5 && U.chance(0.5)) this.plan.push({ at: U.rand(4, 12), kind: 'treasure', phase: 'outgoing' });
+      // the sea itself gets nastier: a rogue wave set or a rip current while the water is up
+      const sea = U.choice(['rogueWaves', 'ripCurrent']);
+      this.plan.push({ at: U.rand(1, 8), kind: sea, phase: U.chance(0.5) ? 'incoming' : 'high' });
+      if (cyc >= 5) this.plan.push({ at: U.rand(2, 10), kind: sea === 'rogueWaves' ? 'ripCurrent' : 'rogueWaves', phase: 'high' });
     }
 
     update(dt, game) {
@@ -113,7 +119,7 @@
           for (let i = 0; i < n; i++) {
             this.later(() => {
               if (game.state !== 'playing') return;
-              const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 3 : 0], ['armor', cyc >= 3 ? 2 : 0]].filter((p) => p[1] > 0));
+              const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 3 : 0], ['armor', cyc >= 3 ? 2 : 0], ['burrow', cyc >= 4 ? 1 : 0]].filter((p) => p[1] > 0));
               game.spawnCrab(type);
             }, i * 0.28);
           }
@@ -138,6 +144,23 @@
             }, i * 0.45);
           }
           this.later(() => game.state === 'playing' && game.dogs.push(new SD.Dog(game, 'helper')), 3);
+          break;
+        }
+        case 'rogueWaves': {
+          const tide = game.tide;
+          tide.waveSet = 2 + Math.min(3, Math.floor(cyc / 3));
+          if (!tide.wave) tide.waitT = Math.min(tide.waitT, 0.6);
+          break;
+        }
+        case 'ripCurrent': {
+          // aim it at the seaward face of the castle
+          const built = game.castle.slots.filter((s) => s.level > 0 && s.type !== 'moat' && s.type !== 'keep');
+          let x = U.rand(150, 330);
+          if (built.length) {
+            const front = Math.min(...built.map((s) => s.r));
+            x = U.choice(built.filter((s) => s.r === front)).cx;
+          }
+          game.tide.startRip(x, cyc);
           break;
         }
         case 'storm':

@@ -33,6 +33,9 @@
       this.time = 0;
       this.storm = false;
       this.giant = false;
+      this.waveSet = 0;   // rogue wave set: surges still to come back to back
+      this.rip = null;    // rip current: { x, w, t, warn, dur, on }
+      this.fast = false;  // the 'fast tide' curse
       this.fronts.fill(this.L);
       this.wet.fill(this.L);
     }
@@ -50,7 +53,7 @@
     duration(phase) {
       switch (phase) {
         case 'low': return this.cycle === 1 ? 55 : Math.max(30, 46 - 2 * this.cycle);
-        case 'incoming': return 18;
+        case 'incoming': return this.fast ? 11 : 18;
         case 'high': return Math.min(26, 15 + this.cycle);
         default: return 11;
       }
@@ -78,14 +81,27 @@
     }
     isWater(x, y) { return y < this.frontAt(x) + 1; }
     isDeep(x, y) { return y < this.L - 6; }
+    // 0..1: how strongly an active rip current focuses the surf at x
+    ripAt(x) {
+      const r = this.rip;
+      if (!r || !r.on) return 0;
+      const k = (x - r.x) / r.w;
+      return Math.exp(-k * k);
+    }
+    startRip(x, cycle) {
+      this.rip = { x, w: 36, t: 0, warn: 5, dur: 22 + cycle * 1.5, on: false };
+    }
     advancing() { return this.wave && this.wave.t / this.wave.dur < 0.42; }
 
     spawnWave(big) {
-      const amp = big ? this.ampHigh + 95 : this.phaseAmp() * U.rand(0.65, 1.0);
+      const set = this.waveSet > 0;
+      const amp = big ? this.ampHigh + 95 : this.phaseAmp() * U.rand(0.65, 1.0) * (set ? 1.15 : 1);
       this.wave = { t: 0, dur: big ? 5 : U.rand(2.4, 3.2), amp, big, seed: Math.random() * 10 };
       this.surgeId++;
       const str = this.strength * (big ? 3 : 1) * (amp / Math.max(1, this.ampHigh));
       this.colEnergy.fill(Math.max(0, str));
+      // a rip current funnels the surge into one stretch of the castle
+      for (let c = 0; c < SD.COLS; c++) this.colEnergy[c] *= 1 + this.ripAt(SD.tileX(c) + 8);
       if (big) SD.Audio.play('bigwave');
       else if (this.phase !== 'low') SD.Audio.play('wave');
     }
@@ -130,11 +146,18 @@
         if (w.t >= w.dur) {
           this.wave = null;
           this.surge = 0;
-          this.waitT = U.rand(0.5, this.phase === 'high' ? 1.2 : 1.8);
+          if (this.waveSet > 0) { this.waveSet--; this.waitT = 0.15; } // rogue set: no breather
+          else this.waitT = U.rand(0.5, this.phase === 'high' ? 1.2 : 1.8);
         }
       } else {
         this.waitT -= dt;
         if (this.waitT <= 0) this.spawnWave(false);
+      }
+      if (this.rip) {
+        const r = this.rip;
+        r.t += dt;
+        r.on = r.t >= r.warn;
+        if (r.t >= r.warn + r.dur) this.rip = null;
       }
       // per-column fronts
       const seed = this.wave ? this.wave.seed : 0;
@@ -142,7 +165,7 @@
       for (let i = 0; i < COLS2; i++) {
         const x = i * 2;
         const shape = 0.82 + 0.18 * Math.sin(x * 0.023 + seed);
-        const f = this.L + this.surge * shape + 1.5 * Math.sin(x * 0.06 + tt * 2.4) + Math.sin(x * 0.13 - tt * 1.7);
+        const f = this.L + this.surge * shape * (1 + 0.9 * this.ripAt(x)) + 1.5 * Math.sin(x * 0.06 + tt * 2.4) + Math.sin(x * 0.13 - tt * 1.7);
         this.fronts[i] = f;
         this.wet[i] = Math.max(f, this.wet[i] - 5 * dt);
       }
@@ -275,6 +298,25 @@
         ctx.fillStyle = '#ffffff';
         for (let x = 0; x < SD.W; x += 2)
           if (Math.sin(x * 0.2 + t * 6) > -0.2) ctx.fillRect(x, SD.HUD_TOP + hgt - 1 - Math.round(Math.abs(Math.sin(x * 0.1 + t * 3)) * 2), 2, 2);
+      }
+      // rip current: red flags on the sand either side of it, and the surf churning between
+      if (this.rip) {
+        const r = this.rip, blink = !r.on && Math.floor(t * 4) % 2;
+        for (const fx of [r.x - r.w, r.x + r.w]) {
+          const px = Math.round(U.clamp(fx, 4, SD.W - 8)), py = Math.round(this.L + 18);
+          ctx.fillStyle = '#d0d0d0';
+          ctx.fillRect(px, py - 12, 1, 12);
+          ctx.fillStyle = blink ? '#ffffff' : '#e02020';
+          ctx.fillRect(px + 1, py - 12, 6, 4);
+        }
+        if (r.on) {
+          ctx.fillStyle = 'rgba(255,255,255,0.7)';
+          for (let i = 0; i < 6; i++) {
+            const x = Math.round(r.x - r.w * 0.6 + ((i * 13 + t * 30) % (r.w * 1.2)));
+            const y = Math.round(this.frontAt(x) - 8 - (i % 3) * 5);
+            if (y > 14) ctx.fillRect(x, y, 3, 1);
+          }
+        }
       }
       // a happy swimmer bobbing far out
       if (!opt.noSwimmer && this.L > 40) {

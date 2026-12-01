@@ -13,6 +13,8 @@
     blue: { hp: 1, speed: 40, dps: 2.6, radius: 5, pts: 75 },
     armor: { hp: 3, speed: 16, dps: 2.2, radius: 5, pts: 150 },
     giant: { hp: 14, speed: 13, dps: 0, radius: 11, pts: 1000 },
+    // tunnels under walls and moats and surfaces in the courtyard beside the keep
+    burrow: { hp: 2, speed: 22, dps: 2.0, radius: 5, pts: 200 },
   };
 
   class Crab {
@@ -41,6 +43,9 @@
       this.dying = false;
       this.vx = 0;
       this.vy = 0;
+      this.underground = type === 'burrow';
+      this.surfaceT = 0;
+      this.dig = null;
       // Yuka steering: walk toward the flow field's next tile while keeping
       // personal space, so a crowd fans out along a wall instead of stacking
       if (AI.ok) {
@@ -60,6 +65,7 @@
     update(dt, game) {
       this.t += dt;
       if (this.flash > 0) this.flash -= dt;
+      if (this.deepT > 0) this.deepT -= dt;
       if (this.dying) {
         // with Matter.js the crab is a spinning body (game.physics moves it); otherwise it slides
         const dur = this.body ? 1.0 : 0.8;
@@ -85,6 +91,7 @@
         return;
       }
       const castle = game.castle;
+      const rush = game.cursed('crabRush') ? 1.3 : 1;
       // crab repellent: scuttle back to the sea
       if (game.powerActive('repellent') && this.type !== 'giant') {
         this.attacking = null;
@@ -92,6 +99,10 @@
         this.vx = 0;
         this.vy = -this.speed;
         if (this.y < game.tide.L - 10 || this.y < 8) this.dead = true;
+        return;
+      }
+      if (this.underground || this.surfaceT > 0) {
+        this.updateBurrow(dt, game, rush);
         return;
       }
       const c = SD.colOf(this.x), r = SD.rowOf(this.y);
@@ -103,7 +114,7 @@
         this.attacking = slot;
         const tx = SD.tileX(c) + 8 + (this.next.c - c) * 5 + this.ox * 0.6;
         const ty = SD.tileY(r) + 8 + (this.next.r - r) * 5 + this.oy * 0.6;
-        this.steerTo(tx, ty, this.speed * 0.6, dt, game, true);
+        this.steerTo(tx, ty, this.speed * 0.6 * rush, dt, game, true);
         if (this.type === 'giant') {
           this.smashT -= dt;
           if (this.smashT <= 0) {
@@ -123,13 +134,43 @@
       }
       this.attacking = null;
       // movement speed modifiers
-      let sp = this.speed;
+      let sp = this.speed * rush;
       const here = castle.slotAt(c, r);
       if (here && here.type === 'moat' && here.level > 0 && this.type !== 'giant') sp *= here.fill > 0.3 ? 0.35 : 0.65;
       const tx = SD.tileX(this.next.c) + 8 + this.ox, ty = SD.tileY(this.next.r) + 8 + this.oy;
       const d = this.steerTo(tx, ty, sp, dt, game, false);
       // with neighbours jostling, "close enough and inside the tile" counts as arrived
       if (d < 2 || (this.agent && d < 6 && SD.colOf(this.x) === this.next.c && SD.rowOf(this.y) === this.next.r)) this.next = null;
+    }
+
+    // ---- burrowing crab: tunnels straight for the courtyard, then surfaces
+    updateBurrow(dt, game, rush) {
+      if (this.surfaceT > 0) {
+        // climbing out: can't move, and can be bonked
+        this.surfaceT -= dt;
+        this.vx = this.vy = 0;
+        if (this.surfaceT <= 0) { this.surfaceT = 0; this.next = null; }
+        return;
+      }
+      if (!this.dig) this.dig = this.pickSurface(game);
+      const d = this.moveTo(this.dig.x, this.dig.y, this.speed * 1.3 * rush, dt);
+      if (U.chance(dt * 10)) game.fx.spawn(this.x + U.rand(-3, 3), this.y, { z: 1, vz: U.rand(15, 35), vx: U.rand(-15, 15), life: 0.4, color: U.choice(['#e0b868', '#c89848']) });
+      if (d < 2) this.surface(game);
+    }
+    // a free spot in the courtyard, right beside the keep
+    pickSurface(game) {
+      const spots = game.castle.slots.filter((s) => s.ring === 'court');
+      const s = U.choice(spots);
+      return { x: s.cx + U.rand(-3, 3), y: s.cy + U.rand(-3, 3) };
+    }
+    surface(game, quiet) {
+      this.underground = false;
+      this.surfaceT = 0.8;
+      this.next = null;
+      if (this.agent) this.agent.position.set(this.x, 0, this.y);
+      game.fx.sand(this.x, this.y, 12, 70);
+      SD.Audio.play('dig');
+      if (!quiet) game.fx.text(this.x, this.y - 14, 'BURROWER!', '#ffb060', { life: 0.9 });
     }
 
     // Steer toward (tx, ty) with Yuka, or walk straight there without it.
@@ -143,7 +184,7 @@
       AI.target(settle ? a.b.arrive : a.b.seek, tx, ty);
       // small crabs give the giant a wide berth; the giant shoves through them
       const giant = this.type === 'giant';
-      AI.neighbors(this, game.crabs, giant ? 22 : 13, (o) => giant ? o.type === 'giant' : true);
+      AI.neighbors(this, game.crabs, giant ? 22 : 13, (o) => !o.underground && (giant ? o.type === 'giant' : true));
       const ox = this.x, oy = this.y;
       AI.step(this, dt);
       this.blockMove(ox, oy, game);
@@ -187,6 +228,14 @@
 
     hit(dmg, game, fx, fy, source) {
       if (this.dying || this.dead) return;
+      if (this.underground) {
+        // too deep to bonk; a shell mine's blast digs it out
+        if (source !== 'mine') {
+          if (source === 'spade' && !this.deepT) { game.fx.text(this.x, this.y - 10, 'TOO DEEP!', '#ffb060', { life: 0.6 }); this.deepT = 1; }
+          return;
+        }
+        this.surface(game, true);
+      }
       this.hp -= dmg;
       this.flash = 0.12;
       const a = Math.atan2(this.y - fy, this.x - fx);
@@ -226,7 +275,23 @@
       if (this.flash > 0) img = giant ? sprites.crabFlashGiant[f] : sprites.crabFlash[f];
       const w = img.width, h = img.height;
       const x = Math.round(this.x - w / 2), y = Math.round(this.y - h + 1);
+      if (this.underground) {
+        // a moving hump of sand
+        const mx = Math.round(this.x), my = Math.round(this.y);
+        E(ctx, mx, my, 6, 3, '#c89850');
+        E(ctx, mx - 1, my - 1, 4, 2, '#e8c478');
+        ctx.fillStyle = '#f8dc98';
+        ctx.fillRect(mx - 2 + (Math.floor(this.t * 10) % 2) * 3, my - 3, 2, 1);
+        return;
+      }
       E(ctx, this.x, this.y + 1, w / 2, giant ? 4 : 2, 'rgba(80,40,20,0.35)');
+      if (this.surfaceT > 0 && !this.dying) {
+        // climbing out of its hole
+        const k = 1 - this.surfaceT / 0.8, hh = Math.max(1, Math.ceil(h * k));
+        E(ctx, Math.round(this.x), Math.round(this.y), 6, 2, '#a07838');
+        ctx.drawImage(img, 0, 0, w, hh, x, y + h - hh, w, hh);
+        return;
+      }
       if (this.dying) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, 1 - this.dieT / (this.body ? 1.0 : 0.8));
@@ -339,8 +404,9 @@
             this.y += Math.sin(this.t * 1.8) * 12 * dt;
           }
           const carrying = SD.MATERIALS.reduce((n, k) => n + p.inv[k], 0);
-          if (!scare && carrying > 0 && dP < 150 && U.chance(dt * 0.45)) { this.state = 'dive'; this.target = p; }
-          else if (U.chance(dt * 0.5)) {
+          const greed = game.cursed('greedyGulls') ? 2 : 1;
+          if (!scare && carrying > 0 && dP < 150 && U.chance(dt * 0.45 * greed)) { this.state = 'dive'; this.target = p; }
+          else if (U.chance(dt * 0.5 * greed)) {
             const pk = game.pickups.find((q) => !q.dead && q.kind !== 'bucket' && U.dist(q.x, q.y, this.x, this.y) < 110);
             if (pk) { this.state = 'dive'; this.target = pk; }
           }
@@ -730,7 +796,7 @@
         case 'helper': {
           let tg = null, bd = 1e9;
           for (const c of game.crabs) {
-            if (c.dead || c.dying) continue;
+            if (c.dead || c.dying || c.underground) continue;
             const d = U.dist(c.x, c.y, this.x, this.y);
             if (d < bd) { bd = d; tg = c; }
           }
@@ -857,6 +923,196 @@
     }
   }
 
+  // ================================================================ PELICAN
+  // A big, slow bird that takes two bonks. It scoops up half your water, a
+  // whole pickup or a castle decoration, and turrets and the scarecrow
+  // don't scare it. It flies off slowly with its loot, so you can chase it.
+  class Pelican {
+    constructor(game) {
+      const fromLeft = U.chance(0.5);
+      this.x = fromLeft ? -20 : SD.W + 20;
+      this.y = U.rand(Math.max(70, game.tide.L + 20), 220);
+      this.z = 42;
+      this.dir = fromLeft ? 1 : -1;
+      this.vx = this.dir * 40;
+      this.vy = 0;
+      this.hp = 2;
+      this.state = 'cruise';
+      this.t = Math.random() * 3;
+      this.loot = null;
+      this.target = null;
+      this.flash = 0;
+      this.lookT = 1.5;
+      SD.Audio.play('squawk');
+      if (AI.ok) {
+        this.agent = AI.vehicle(this, {
+          maxSpeed: 40, maxForce: 120, mass: 0.9,
+          behaviors: [['pursuit', AI.Pursuit(0.7)], ['seek', AI.Seek()], ['wander', AI.Wander(8, 20, 20), 0.5]],
+        });
+        this.agent.velocity.set(this.vx, 0, 0);
+      }
+    }
+    steer(dt, sp, mode, tx, ty, evader) {
+      const a = this.agent;
+      if (!a) {
+        const dx = tx - this.x, dy = ty - this.y, d = Math.max(1, Math.hypot(dx, dy));
+        this.vx = (dx / d) * sp;
+        this.vy = (dy / d) * sp;
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
+        return;
+      }
+      a.maxSpeed = sp;
+      a.b.pursuit.active = mode === 'pursuit';
+      a.b.seek.active = mode !== 'pursuit';
+      a.b.wander.active = mode === 'cruise';
+      if (mode === 'pursuit') a.b.pursuit.evader = evader;
+      else AI.target(a.b.seek, tx, ty);
+      a.neighbors.length = 0;
+      AI.step(this, dt);
+    }
+    pickTarget(game) {
+      const p = game.player;
+      if (p.hasBucket && p.inv.water >= 3 && U.dist(p.x, p.y, this.x, this.y) < 170) return p;
+      let best = null, bd = 160;
+      for (const pk of game.pickups) {
+        if (pk.dead || pk.kind === 'bucket') continue;
+        const d = U.dist(pk.x, pk.y, this.x, this.y);
+        if (d < bd) { bd = d; best = pk; }
+      }
+      if (best) return best;
+      bd = 200;
+      for (const s of game.castle.slots) {
+        if (s.type !== 'deco' || s.level <= 0) continue;
+        const d = U.dist(s.cx, s.cy, this.x, this.y);
+        if (d < bd) { bd = d; best = s; }
+      }
+      return best;
+    }
+    valid(tg, game) {
+      if (!tg) return false;
+      if (tg === game.player) return tg.hasBucket && tg.inv.water > 0;
+      if (tg.def) return tg.level > 0;
+      return !tg.dead;
+    }
+    update(dt, game) {
+      this.t += dt;
+      if (this.flash > 0) this.flash -= dt;
+      const p = game.player;
+      switch (this.state) {
+        case 'cruise': {
+          this.steer(dt, 40, 'cruise', this.x + this.dir * 80, U.clamp(this.y, game.tide.L + 30, 230));
+          this.z = U.approach(this.z, 42, 20 * dt);
+          this.lookT -= dt;
+          if (this.lookT <= 0) {
+            this.lookT = 0.8;
+            const tg = this.pickTarget(game);
+            if (tg) { this.target = tg; this.state = 'dive'; SD.Audio.play('squawk'); }
+          }
+          if (this.x < -40 || this.x > SD.W + 40) this.dead = true;
+          break;
+        }
+        case 'dive': {
+          const tg = this.target;
+          if (!this.valid(tg, game)) { this.state = 'cruise'; this.lookT = 1; break; }
+          const tx = tg.def ? tg.cx : tg.x, ty = tg.def ? tg.cy : tg.y;
+          const d = U.dist(tx, ty - 4, this.x, this.y);
+          if (tg === p && d > 16) this.steer(dt, 60, 'pursuit', tx, ty - 4, AI.ok ? AI.proxy(p) : null);
+          else this.steer(dt, 60, 'seek', tx, ty - 4);
+          this.z = U.approach(this.z, 10, 26 * dt);
+          if (d < 10 && this.z < 16) this.scoop(game, tg);
+          break;
+        }
+        case 'flee': {
+          // laden and slow (catch it!), or empty-billed and fast
+          const sp = this.loot ? 30 : 100;
+          this.steer(dt, sp, 'seek', this.dir > 0 ? SD.W + 80 : -80, this.y - 10);
+          this.z = Math.min(55, this.z + (this.loot ? 5 : 30) * dt);
+          if (this.x < -40 || this.x > SD.W + 40) this.dead = true;
+          break;
+        }
+      }
+    }
+    scoop(game, tg) {
+      const p = game.player;
+      if (tg === p) {
+        const amt = Math.ceil(p.inv.water / 2);
+        p.inv.water -= amt;
+        this.loot = { kind: 'water', amount: amt };
+        game.fx.water(p.x, p.y - 4, 10);
+        game.fx.text(p.x, p.y - 28, '-' + amt + ' WATER!', '#ff6060');
+      } else if (tg.def) {
+        this.loot = { kind: 'shells', amount: 1 };
+        game.fx.text(tg.cx, tg.py - 10, 'DECOR SCOOPED!', '#ff6060');
+        game.castle.damage(tg, 999, game, 'pelican', true);
+      } else {
+        tg.dead = true;
+        this.loot = { kind: tg.kind, amount: tg.amount };
+      }
+      SD.Audio.play('steal');
+      SD.Audio.play('squawk');
+      this.state = 'flee';
+      this.dir = this.x < 240 ? -1 : 1;
+      this.target = null;
+    }
+    hit(game) {
+      if (this.state === 'flee' && !this.loot) return;
+      this.hp--;
+      this.flash = 0.15;
+      SD.Audio.play('squawk');
+      for (let i = 0; i < 6; i++)
+        game.fx.spawn(this.x, this.y, { z: this.z, vx: U.rand(-30, 30), vy: U.rand(-10, 10), vz: U.rand(-5, 20), g: 25, life: 1.2, color: '#ffffff', kind: 'feather' });
+      if (this.loot) {
+        const pk = new SD.Pickup(this.x, this.y, this.loot.kind, this.loot.amount);
+        pk.z = this.z;
+        pk.safeT = 3;
+        game.pickups.push(pk);
+        game.fx.text(this.x, this.y - this.z - 8, 'DROPPED IT!', '#80ff90');
+        this.loot = null;
+      }
+      if (this.hp <= 0) {
+        game.onEnemyDefeated(this, 120, this.x, this.y - this.z - 6);
+        this.state = 'flee';
+        this.dir = this.x < 240 ? -1 : 1;
+      } else if (this.state !== 'flee') {
+        // knocked off its dive: it circles back for another go
+        this.state = 'cruise';
+        this.z += 12;
+        this.lookT = 2;
+        game.fx.text(this.x, this.y - this.z - 8, 'BONK!', '#ffffff', { life: 0.6 });
+      }
+    }
+    draw(ctx, sprites) {
+      const x = Math.round(this.x), y = Math.round(this.y - this.z);
+      E(ctx, this.x, this.y, 9, 2.5, 'rgba(60,40,20,0.25)');
+      const dir = this.vx >= 0 ? 1 : -1;
+      const flap = Math.sin(this.t * (this.state === 'flee' && !this.loot ? 16 : 7));
+      const len = Math.round(5 + Math.abs(flap) * 7);
+      const white = this.flash > 0 ? '#ffd0d0' : '#f4f4f4';
+      // broad grey-tipped wings
+      for (let i = 1; i <= len; i++) {
+        const w = Math.max(2, 7 - Math.floor(i / 2));
+        ctx.fillStyle = i > len - 2 ? '#404048' : '#c8ccd4';
+        ctx.fillRect(x - 3 - (dir > 0 ? 0 : w - 6), y - 2 - i, w, 1);
+        ctx.fillRect(x - 3 - (dir > 0 ? 0 : w - 6), y + 2 + i, w, 1);
+      }
+      // body, head and the long beak with its pouch
+      ctx.fillStyle = white;
+      ctx.fillRect(x - 7, y - 2, 13, 5);
+      ctx.fillRect(x + 5 * dir - (dir > 0 ? 0 : 3), y - 3, 4, 4);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x + 7 * dir - (dir > 0 ? 0 : 0), y - 2, 1, 1);
+      ctx.fillStyle = '#f0a030';
+      ctx.fillRect(x + (dir > 0 ? 9 : -16), y - 1, 8, 1);
+      ctx.fillStyle = this.loot ? '#f8c050' : '#e8a040';
+      ctx.fillRect(x + (dir > 0 ? 9 : -15), y, 6, this.loot ? 3 : 2);
+      if (this.loot) {
+        const icon = sprites.icon[this.loot.kind];
+        if (icon) ctx.drawImage(icon, x + (dir > 0 ? 9 : -16), y - 1);
+      }
+    }
+  }
+
   // ================================================================ BEACH BALL
   class Ball {
     constructor(game, x, y, vx, vy) {
@@ -963,5 +1219,6 @@
   SD.Kid = Kid;
   SD.Dog = Dog;
   SD.Ball = Ball;
+  SD.Pelican = Pelican;
   SD.CRAB_TYPES = CRAB_TYPES;
 })();

@@ -398,7 +398,7 @@
   };
 
   // ---------------------------------------------------------------- crabs
-  const CRAB_COLORS = { red: 0xe84030, blue: 0x3078e0, armor: 0xb05030, giant: 0xc02020 };
+  const CRAB_COLORS = { red: 0xe84030, blue: 0x3078e0, armor: 0xb05030, giant: 0xc02020, burrow: 0xb8783a };
   SD3.crab = function (type) {
     const root = new THREE.Group();
     const body = new THREE.Group();
@@ -455,7 +455,15 @@
         legs.push(leg);
       }
     if (type === 'giant') root.scale.setScalar(2.3);
-    return { root, body, claws, legs };
+    // the hump of sand a burrowing crab pushes along underground
+    let mound = null;
+    if (type === 'burrow') {
+      mound = mesh(hemi(0.4, 10, 5), mat(0xd8b070), 0, 0, 0);
+      mound.scale.set(1, 0.45, 1.2);
+      mound.visible = false;
+      root.add(mound);
+    }
+    return { root, body, claws, legs, mound };
   };
 
   // ---------------------------------------------------------------- gull
@@ -484,6 +492,37 @@
     loot.position.set(0, -0.18, 0.05);
     root.add(loot);
     return { root, wings, loot };
+  };
+
+  // ---------------------------------------------------------------- pelican
+  SD3.pelican = function () {
+    const root = new THREE.Group();
+    const white = mat(0xf4f4f4), grey = mat(0xc8ccd4), dark = mat(0x404048), beak = mat(0xf0a030);
+    const b = mesh(sph(0.3, 10, 7), white, 0, 0, 0);
+    b.scale.set(0.85, 0.75, 1.55);
+    root.add(b);
+    root.add(mesh(cyl(0.07, 0.09, 0.3, 6), white, 0, 0.15, 0.4).rotateX(-0.7));
+    root.add(mesh(sph(0.13, 8, 6), white, 0, 0.27, 0.52));
+    root.add(mesh(sph(0.025, 4, 3), mat(0x101010), -0.08, 0.31, 0.58, false));
+    root.add(mesh(sph(0.025, 4, 3), mat(0x101010), 0.08, 0.31, 0.58, false));
+    root.add(mesh(box(0.08, 0.04, 0.55), beak, 0, 0.26, 0.86));
+    const pouch = mesh(sph(0.1, 8, 5), mat(0xe8a040), 0, 0.17, 0.82);
+    pouch.scale.set(0.7, 0.8, 2.2);
+    root.add(pouch);
+    root.add(mesh(box(0.2, 0.04, 0.25), grey, 0, 0.02, -0.5));
+    const wings = [];
+    for (const s of [-1, 1]) {
+      const w = new THREE.Group();
+      w.position.set(s * 0.18, 0.08, 0);
+      w.add(mesh(box(0.8, 0.03, 0.34), grey, s * 0.4, 0, 0));
+      w.add(mesh(box(0.22, 0.035, 0.3), dark, s * 0.86, 0, -0.02));
+      root.add(w);
+      wings.push(w);
+    }
+    const loot = new THREE.Group();
+    loot.position.set(0, 0.15, 0.8);
+    root.add(loot);
+    return { root, wings, loot, pouch };
   };
 
   // ---------------------------------------------------------------- dog

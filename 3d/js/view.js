@@ -793,6 +793,14 @@
           for (const cl of r.claws) cl.rotation.x = Math.sin(t * 4) * 0.1;
           r.legs.forEach((l, i) => (l.rotation.x = moved > 0.01 ? Math.sin(t * 30 + i * 1.7) * 0.5 : 0));
         }
+        if (r.mound) {
+          // underground: only the moving hump of sand shows; then it climbs out
+          const under = c.underground && !c.dying;
+          r.mound.visible = under || c.surfaceT > 0;
+          r.body.visible = !under;
+          if (under) r.mound.scale.set(1, 0.4 + Math.sin(t * 14) * 0.06, 1.2);
+          r.body.position.y = c.surfaceT > 0 ? -0.35 * (c.surfaceT / 0.8) : 0;
+        }
         if (c.dying) {
           r.body.rotation.z += 0.35;
           r.body.rotation.x += 0.2;
@@ -818,6 +826,27 @@
         } else if (!g.loot && r.lootKind) {
           r.lootKind = null;
           while (r.loot.children.length) r.loot.remove(r.loot.children[0]);
+        }
+      });
+
+      // ---- pelicans
+      this.sync('pelicans', game.pelicans, () => SD3.pelican(), (pe, r) => {
+        r.root.position.set(X(pe.x), H(pe.z || 0) + 0.35, Z(pe.y));
+        this.heading(r, pe, 0.08);
+        const flap = pe.state === 'dive' ? Math.sin(t * 4) * 0.2 + 0.35 : Math.sin(t * 6 + pe.x * 0.1) * 0.5;
+        r.wings[0].rotation.z = flap;
+        r.wings[1].rotation.z = -flap;
+        r.root.rotation.z = U.clamp((pe.vx || 0) * -0.004, -0.3, 0.3);
+        r.pouch.scale.y = pe.loot ? 1.4 : 0.8;
+        const kind = pe.loot ? pe.loot.kind : null;
+        if (kind !== r.lootKind) {
+          r.lootKind = kind;
+          while (r.loot.children.length) r.loot.remove(r.loot.children[0]);
+          if (kind) {
+            const m = SD3.pickup(kind);
+            m.root.scale.setScalar(0.7);
+            r.loot.add(m.root);
+          }
         }
       });
 
@@ -963,6 +992,30 @@
       this.partGeo.attributes.color.needsUpdate = true;
     }
 
+    // red flags either side of a rip current (js/tide.js)
+    syncRip(tide) {
+      if (!this.ripFlags) {
+        this.ripFlags = [0, 1].map(() => {
+          const g = new THREE.Group();
+          g.add(SD3.mesh(SD3.geo.cyl(0.025, 0.025, 1.1, 5), SD3.mat(0xd8d8d8), 0, 0.55, 0));
+          const f = SD3.mesh(SD3.geo.box(0.45, 0.3, 0.02), SD3.mat(0xe02020, { side: THREE.DoubleSide }), 0.24, 0.92, 0);
+          g.add(f);
+          g.userData.flag = f;
+          g.visible = false;
+          this.scene.add(g);
+          return g;
+        });
+      }
+      const r = tide.rip;
+      this.ripFlags.forEach((g, i) => {
+        g.visible = !!r;
+        if (!r) return;
+        g.position.set(X(U.clamp(r.x + (i ? r.w : -r.w), 4, SD.W - 4)), 0, Z(tide.L + 18));
+        g.userData.flag.material = SD3.mat(!r.on && Math.floor(this.time * 4) % 2 ? 0xffffff : 0xe02020, { side: THREE.DoubleSide });
+        g.userData.flag.rotation.y = Math.sin(this.time * 5 + i) * 0.4;
+      });
+    }
+
     // castle chunks simulated by Matter.js (js/physics.js)
     syncChunks(game) {
       const list = game.state === 'title' || !game.physics ? [] : game.physics.chunks;
@@ -1060,6 +1113,7 @@
       this.syncEntities(game);
       this.syncParticles(game.fx);
       this.syncChunks(game);
+      this.syncRip(game.tide);
       this.effects.update(dt, game);
       this.shield.visible = game.powerActive('tidal') && (game.state === 'playing' || game.state === 'paused');
       if (this.shield.visible) {

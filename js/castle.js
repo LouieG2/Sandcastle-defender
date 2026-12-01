@@ -266,6 +266,7 @@
     damageMult(s, game) {
       let m = 1;
       if (game.powerActive('reinforced')) m *= 0.5;
+      if (game.cursed && game.cursed('brittle')) m *= 1.25;
       if (this.flagged(s)) m *= 0.75;
       return m;
     }
@@ -433,7 +434,7 @@
       const ox = s.cx, oy = s.py - s.def.h[s.level] + 4;
       let target = null, bd = range;
       for (const c of game.crabs) {
-        if (c.dead || c.dying) continue;
+        if (c.dead || c.dying || c.underground) continue;
         const d = U.dist(ox, s.cy, c.x, c.y);
         if (d < bd) { bd = d; target = c; }
       }
@@ -442,6 +443,11 @@
           if (g.dead || g.state === 'flee') continue;
           const d = U.dist(ox, s.cy, g.x, g.y);
           if (d < bd) { bd = d; target = g; }
+        }
+        for (const pe of game.pelicans) {
+          if (pe.dead || pe.state === 'flee' && !pe.loot) continue;
+          const d = U.dist(ox, s.cy, pe.x, pe.y);
+          if (d < bd) { bd = d; target = pe; }
         }
       }
       if (target) {

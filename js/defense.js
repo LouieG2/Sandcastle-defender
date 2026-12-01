@@ -40,6 +40,7 @@
         SD.Audio.play('splash');
         for (const c of game.crabs) if (!c.dead && !c.dying && U.dist(c.x, c.y, this.x, this.y) < 9 + c.radius) c.hit(1, game, this.x, this.y, 'cannon');
         for (const g of game.gulls) if (!g.dead && U.dist(g.x, g.y, this.x, this.y) < 14) g.scare(game, true);
+        for (const pe of game.pelicans) if (!pe.dead && pe.z < 48 && U.dist(pe.x, pe.y, this.x, this.y) < 16) pe.hit(game);
       }
     }
     draw(ctx) {
@@ -78,6 +79,7 @@
             game.fx.text(this.x, this.y - 10, 'TOO BIG!', '#ff9060');
             return;
           }
+          if (c.underground) { c.surface(game, true); c.surfaceT = 0; } // the pit catches burrowers too
           c.trapped = 4;
           c.x = this.x;
           c.y = this.y;

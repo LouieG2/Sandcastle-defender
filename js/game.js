@@ -29,6 +29,8 @@
       this.events = new SD.EventManager();
       this.bot = new SD.Bot(this);
       this.physics = new SD.Physics();
+      this.director = new SD.Director();
+      this.curse = null;
       this.hiScore = parseInt(SD.storage.get('sd_hiscore', '0'), 10) || 0;
       this.state = 'title';
       this.time = 0;
@@ -57,6 +59,7 @@
     clearEntities() {
       this.crabs = [];
       this.gulls = [];
+      this.pelicans = [];
       this.kids = [];
       this.dogs = [];
       this.balls = [];
@@ -82,7 +85,11 @@
       const y = ((e.clientY - r.top) / r.height) * SD.H;
       if (this.state !== 'title' && x > 462 && y < 14) { SD.Audio.toggleMute(); return; }
       if (this.state === 'title') this.newGame();
-      else if (this.state === 'tally') this.advanceTally();
+      else if (this.state === 'tally') {
+        const pick = SD.UI.tallyChoiceAt(this, x, y);
+        if (pick >= 0) this.tally.sel = pick;
+        this.advanceTally();
+      }
       else if (this.state === 'gameover' && this.overT > 1.5) this.newGame();
     }
 
@@ -112,6 +119,8 @@
       this.bot.reset();
       this.fx.reset();
       this.physics.reset();
+      this.director.reset();
+      this.setCurse(null);
       this.clearEntities();
       this.score = 0;
       this.stage = 1;
@@ -121,7 +130,7 @@
       this.cycleStats = { enemies: 0, damage: 0 };
       this.newHigh = false;
       this.tally = null;
-      this.spawn = { crab: 14, gull: 16, kid: 28, dog: 45, ball: 50, pickup: 1, power: 20, deposit: 0, giantDone: false, depositPower: false };
+      this.spawn = { crab: 14, gull: 16, kid: 28, dog: 45, ball: 50, pelican: 50, pickup: 1, power: 20, deposit: 0, giantDone: false, depositPower: false };
       for (let i = 0; i < 10; i++) this.spawnMaterial();
       this.events.planCycle(this);
       this.state = 'playing';
@@ -170,9 +179,18 @@
         case 'tally':
           this.time += dt;
           this.tally.t += dt;
+          if (this.tally.offer && this.tally.t >= this.tally.lines.length * 0.35 + 0.2) {
+            // pick a curse for the next tide (or none)
+            const n = 3;
+            if (inp.wasPressed('left') || inp.wasPressed('up')) { this.tally.sel = (this.tally.sel + n - 1) % n; SD.Audio.play('menu'); }
+            if (inp.wasPressed('right') || inp.wasPressed('down')) { this.tally.sel = (this.tally.sel + 1) % n; SD.Audio.play('menu'); }
+          }
           if (Math.floor(this.tally.t / 0.35) !== Math.floor((this.tally.t - dt) / 0.35) && this.tally.t / 0.35 <= this.tally.lines.length + 1) SD.Audio.play('pickup');
           this.fx.update(dt);
-          if (inp.wasPressed('action') || inp.wasPressed('start') || (this.bot.on && this.tally.t > 3.5)) this.advanceTally();
+          if (this.bot.on && this.tally.t > 3.5) {
+            this.tally.sel = this.bot.pickCurse(this.tally);
+            this.advanceTally();
+          } else if (inp.wasPressed('action') || inp.wasPressed('start')) this.advanceTally();
           break;
         case 'collapse':
           this.time += dt;
@@ -192,6 +210,12 @@
     }
 
     powerActive(k) { return (this.powers[k] || 0) > 0; }
+    cursed(k) { return this.curse === k; }
+    setCurse(k) {
+      this.curse = k;
+      this.tide.fast = k === 'fastTide';
+      if (k === 'leakyBucket') this.player.inv.water = Math.min(this.player.inv.water, this.player.cap('water'));
+    }
 
     updatePlaying(dt) {
       for (const k in this.powers) {
@@ -207,9 +231,10 @@
       if (this.bot.on) this.bot.update(dt);
       this.player.update(dt, this);
       this.events.update(dt, this);
+      this.director.update(dt, this);
       this.spawner(dt);
 
-      for (const list of [this.crabs, this.gulls, this.kids, this.dogs, this.balls, this.pickups, this.powerups, this.treasures, this.traps, this.projectiles]) {
+      for (const list of [this.crabs, this.gulls, this.pelicans, this.kids, this.dogs, this.balls, this.pickups, this.powerups, this.treasures, this.traps, this.projectiles]) {
         for (const e of list) if (!e.dead) e.update(dt, this);
         U.sweep(list);
       }
@@ -226,15 +251,26 @@
     // ------------------------------------------------------------------ spawning director
     spawner(dt) {
       const sp = this.spawn, cyc = this.tide.cycle, ph = this.tide.phase;
+      // the director paces everything: crabs fully, the other pests half as much
+      const dm = this.director.mult, dm2 = 0.5 + dm * 0.5;
+      const swarm = this.cursed('crabSwarm');
       // crabs come with the tide
-      sp.crab -= dt;
+      sp.crab -= dt * dm * (swarm ? 1.5 : 1);
       if (sp.crab <= 0) {
         const mult = ph === 'low' ? 2.4 : ph === 'outgoing' ? 1.6 : 1;
         sp.crab = Math.max(1.1, 6 - 0.45 * cyc) * mult * (cyc === 1 ? 1.5 : 1) * U.rand(0.7, 1.3);
-        const cap = cyc === 1 && ph === 'low' ? 3 : 4 + cyc * 2;
+        const cap = (cyc === 1 && ph === 'low' ? 3 : 4 + cyc * 2) + (swarm ? 3 : 0);
         if (this.crabs.length < cap && !this.powerActive('repellent')) {
-          const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 2 + cyc * 0.5 : 0], ['armor', cyc >= 3 ? 1 + cyc * 0.3 : 0]].filter((w) => w[1] > 0));
+          const type = U.weighted([['red', 6], ['blue', cyc >= 2 ? 2 + cyc * 0.5 : 0], ['armor', cyc >= 3 ? 1 + cyc * 0.3 : 0], ['burrow', cyc >= 3 ? 0.4 + cyc * 0.2 : 0]].filter((w) => w[1] > 0));
           this.spawnCrab(type);
+        }
+      }
+      // pelicans from tide 3
+      if (cyc >= 3) {
+        sp.pelican -= dt * dm2;
+        if (sp.pelican <= 0) {
+          sp.pelican = Math.max(30, 60 - cyc * 3) * U.rand(0.8, 1.2);
+          if (this.pelicans.length < (cyc >= 6 ? 2 : 1)) this.pelicans.push(new SD.Pelican(this));
         }
       }
       if (!sp.giantDone && ph === 'high' && this.tide.t > 4 && cyc >= 4 && (cyc % 2 === 0 || this.stage >= 5)) {
@@ -242,13 +278,13 @@
         this.spawnCrab('giant');
       }
       // seagulls
-      sp.gull -= dt;
+      sp.gull -= dt * dm2 * (this.cursed('greedyGulls') ? 1.5 : 1);
       if (sp.gull <= 0) {
         sp.gull = Math.max(5, 13 - cyc) * U.rand(0.7, 1.3);
         if (this.gulls.length < 2 + Math.floor(cyc / 2)) this.gulls.push(new SD.Gull(this));
       }
       // children
-      sp.kid -= dt;
+      sp.kid -= dt * dm2;
       if (sp.kid <= 0) {
         sp.kid = Math.max(14, 32 - cyc * 2) * U.rand(0.7, 1.3);
         if (this.kids.length < 1 + Math.floor(cyc / 3)) {
@@ -258,7 +294,7 @@
         }
       }
       // dogs
-      sp.dog -= dt;
+      sp.dog -= dt * dm2;
       if (sp.dog <= 0) {
         sp.dog = Math.max(16, 38 - cyc * 2) * U.rand(0.7, 1.3);
         if (this.dogs.length < 2) {
@@ -336,6 +372,7 @@
       this.pickups.push(new SD.Pickup(spot.x, spot.y, kind));
     }
     dropPowerUp(x, y) {
+      if (this.cursed('noPowers')) return;
       const avail = Object.keys(SD.POWERS).filter((k) => {
         if (k === 'magicBucket') return !this.player.magicBucket;
         if (k === 'boots') return !this.player.boots;
@@ -400,6 +437,7 @@
       for (const k of this.kids) if (k.state !== 'flee' && k.state !== 'leave' && U.dist(k.x, k.y - 4, x, y) < r + 4) return true;
       for (const d of this.dogs) if (d.type !== 'helper' && d.state !== 'flee' && U.dist(d.x, d.y - 3, x, y) < r + 6) return true;
       for (const g of this.gulls) if (g.state !== 'flee' && g.z < 26 && U.dist(g.x, g.y, x, y) < r + 6) return true;
+      for (const pe of this.pelicans) if (pe.z < 30 && U.dist(pe.x, pe.y, x, y) < r + 10) return true;
       for (const b of this.balls) if (U.dist(b.x, b.y, x, y) < r + 4) return true;
       return false;
     }
@@ -416,6 +454,7 @@
       for (const k of this.kids) if (U.dist(k.x, k.y - 6, hx, hy) < r + 4) { k.scare(this); hit = true; }
       for (const d of this.dogs) if (U.dist(d.x, d.y - 4, hx, hy) < r + 6) { d.shoo(this); hit = true; }
       for (const g of this.gulls) if (g.z < 30 && U.dist(g.x, g.y, hx, hy) < r + 8) { g.scare(this, true); hit = true; }
+      for (const pe of this.pelicans) if (pe.z < 30 && U.dist(pe.x, pe.y, hx, hy) < r + 10) { pe.hit(this); hit = true; }
       for (const b of this.balls) if (U.dist(b.x, b.y, hx, hy) < r + 4) { b.kick(this, this.player); hit = true; }
       if (hit) this.fx.shake(1, 0.08);
     }
@@ -533,11 +572,13 @@
         ['ENEMIES DEFEATED', String(this.cycleStats.enemies), this.cycleStats.enemies * 30],
         ['DAMAGE SUSTAINED', String(dmg), -dmg],
       ];
+      if (this.curse) lines.push(['CURSE SURVIVED', SD.CURSES[this.curse].name, SD.curseBonus(this.curse, cyc)]);
       let total = lines.reduce((n, l) => n + l[2], 0);
       total = Math.max(0, Math.round(total * (1 + (cyc - 1) * 0.1)));
       this.score += total;
       const ns = this.stageForTides(this.stats.tides);
-      this.tally = { cycle: cyc, lines, total, t: 0, stageUp: ns > this.stage ? ns : 0 };
+      this.tally = { cycle: cyc, lines, total, t: 0, stageUp: ns > this.stage ? ns : 0, offer: SD.curseOffer(), sel: 2 };
+      this.setCurse(null);
       this.state = 'tally';
       this.saveHi();
       SD.Audio.play('tideDone');
@@ -555,12 +596,17 @@
         this.fx.banner('STAGE ' + this.stage + ': ' + SD.UI.STAGE_NAMES[this.stage], STAGE_UNLOCKS[this.stage], '#80f0ff', 3.5);
         this.castle.dirty = true;
       }
+      const chosen = tl.offer && tl.sel < 2 ? tl.offer[tl.sel] : null;
+      this.setCurse(chosen);
       this.tide.nextCycle();
       this.events.planCycle(this);
       this.cycleStats = { enemies: 0, damage: 0 };
       this.spawn.giantDone = false;
       this.spawn.depositPower = false;
-      this.fx.banner('TIDE ' + this.tide.cycle, this.tide.cycle >= 5 ? 'THE SEA IS ANGRY TODAY...' : 'EXPAND THE CASTLE WHILE THE TIDE IS LOW!', '#ffe040', 2.6);
+      if (chosen) {
+        const c = SD.CURSES[chosen];
+        this.fx.banner('CURSED: ' + c.name, c.desc + ' - SURVIVE FOR +' + SD.curseBonus(chosen, this.tide.cycle), '#ff6080', 2.8);
+      } else this.fx.banner('TIDE ' + this.tide.cycle, this.tide.cycle >= 5 ? 'THE SEA IS ANGRY TODAY...' : 'EXPAND THE CASTLE WHILE THE TIDE IS LOW!', '#ffe040', 2.6);
       this.tally = null;
       this.state = 'playing';
     }
@@ -599,7 +645,7 @@
       this.world.update(dt, this);
       this.tide.update(dt, this);
       this.castle.time += dt;
-      for (const list of [this.gulls, this.projectiles]) {
+      for (const list of [this.gulls, this.pelicans, this.projectiles]) {
         for (const e of list) if (!e.dead) e.update(dt, this);
         U.sweep(list);
       }
@@ -704,6 +750,7 @@
       for (const d of list) d.draw(ctx);
       for (const p of this.projectiles) p.draw(ctx);
       for (const g of this.gulls) g.draw(ctx, S);
+      for (const pe of this.pelicans) pe.draw(ctx, S);
       if (this.powerActive('tidal')) this.drawTidalShield(ctx);
       this.fx.drawParticles(ctx);
       this.world.drawClouds(ctx);

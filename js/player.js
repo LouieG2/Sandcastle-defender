@@ -36,7 +36,10 @@
     }
 
     cap(k) {
-      if (k === 'water') return BASE_CAP.water * (this.magicBucket ? 2 : 1);
+      if (k === 'water') {
+        const leaky = SD.game && SD.game.cursed && SD.game.cursed('leakyBucket');
+        return Math.ceil(BASE_CAP.water * (this.magicBucket ? 2 : 1) * (leaky ? 0.5 : 1));
+      }
       return BASE_CAP[k];
     }
     feet() { return { x: this.x - 4, y: this.y - 3, w: 8, h: 4 }; }
@@ -158,8 +161,13 @@
 
     contextAction(game) {
       const t = this.target;
-      // repair a damaged structure
-      if (t && t.level > 0 && t.type !== 'moat' && t.hp < t.maxHp) {
+      // repair a damaged structure (unless cursed at high tide)
+      const noRepair = game.cursed('noRepair') && game.tide.phase === 'high';
+      if (noRepair && t && t.level > 0 && t.type !== 'moat' && t.hp < t.maxHp && this.fullMsgT <= 0) {
+        game.fx.text(this.x, this.y - 26, 'CURSED: NO REPAIRS AT HIGH TIDE', '#ff6080');
+        this.fullMsgT = 1.5;
+      }
+      if (!noRepair && t && t.level > 0 && t.type !== 'moat' && t.hp < t.maxHp) {
         if (this.inv.sand <= 0) {
           if (this.fullMsgT <= 0) { game.fx.text(this.x, this.y - 26, 'NEED SAND TO REPAIR', '#ff6060'); this.fullMsgT = 1.2; }
           return null;

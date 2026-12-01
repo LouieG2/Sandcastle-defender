@@ -298,6 +298,7 @@
       } else if (tide.phase === 'low' && tide.timeLeft < 8 && tide.timeLeft > 0) {
         F.draw(ctx, 'TIDE TURNS IN ' + Math.ceil(tide.timeLeft), 240, 42, '#ffe040', { align: 'center', scale: 2, outline: OUT });
       }
+      if (game.curse) F.draw(ctx, 'CURSE: ' + SD.CURSES[game.curse].name, SD.W - 4, SD.HUD_TOP + 4, '#ff80a0', { align: 'right', outline: OUT });
       const keep = game.castle.keep;
       if (keep.hp / keep.maxHp < 0.3 && Math.floor(t * 3) % 2)
         F.draw(ctx, 'THE KEEP IS CRUMBLING!', 240, 270, '#ff4040', { align: 'center', outline: OUT });
@@ -389,34 +390,63 @@
     },
 
     // ---------------------------------------------------------------- tide survived tally
+    // the score lines count up, then the player may take a curse for the next tide
     drawTally(ctx, game) {
       const tl = game.tally;
       if (!tl) return;
       ctx.fillStyle = 'rgba(16,8,32,0.55)';
       ctx.fillRect(0, 0, SD.W, SD.H);
-      panel(ctx, 100, 40, 280, 216, '#f8d060');
-      F.draw(ctx, 'TIDE ' + tl.cycle + ' SURVIVED!', 240, 50, '#ffe040', { align: 'center', scale: 2, outline: OUT });
+      panel(ctx, 100, 18, 280, 270, '#f8d060');
+      F.draw(ctx, 'TIDE ' + tl.cycle + ' SURVIVED!', 240, 26, '#ffe040', { align: 'center', scale: 2, outline: OUT });
       const shown = Math.min(tl.lines.length, Math.floor(tl.t / 0.35));
       for (let i = 0; i < shown; i++) {
         const [label, detail, pts] = tl.lines[i];
-        const y = 76 + i * 15;
-        F.draw(ctx, label, 112, y, '#ffffff');
+        const y = 44 + i * 12;
+        F.draw(ctx, label, 112, y, label === 'CURSE SURVIVED' ? '#ff80a0' : '#ffffff');
         F.draw(ctx, detail, 260, y, '#b0a0c0', { align: 'right' });
         F.draw(ctx, (pts >= 0 ? '+' : '') + pts, 368, y, pts >= 0 ? '#80ff90' : '#ff7070', { align: 'right' });
       }
-      if (shown >= tl.lines.length) {
-        ctx.fillStyle = '#f8d060';
-        ctx.fillRect(112, 76 + shown * 15, 256, 1);
-        F.draw(ctx, 'TIDE BONUS', 112, 82 + shown * 15, '#ffe040', { scale: 1 });
-        F.draw(ctx, '+' + tl.total, 368, 80 + shown * 15, '#ffe040', { align: 'right', scale: 2 });
-        if (tl.stageUp) {
-          const c = Math.floor(game.time * 6) % 2 ? '#80f0ff' : '#ffffff';
-          F.draw(ctx, 'STAGE UP! ' + STAGE_NAMES[tl.stageUp], 240, 210, c, { align: 'center', outline: OUT });
-        } else {
-          F.draw(ctx, 'NEXT TIDE WILL BE STRONGER...', 240, 210, '#ff9080', { align: 'center' });
-        }
-        if (Math.floor(game.time * 2.5) % 2) F.draw(ctx, 'PRESS SPACE TO CONTINUE', 240, 236, '#ffffff', { align: 'center' });
+      tl.boxes = null;
+      if (shown < tl.lines.length) return;
+      const L = 44 + shown * 12;
+      ctx.fillStyle = '#f8d060';
+      ctx.fillRect(112, L, 256, 1);
+      F.draw(ctx, 'TIDE BONUS', 112, L + 6, '#ffe040');
+      F.draw(ctx, '+' + tl.total, 368, L + 4, '#ffe040', { align: 'right', scale: 2 });
+      if (tl.stageUp) {
+        const c = Math.floor(game.time * 6) % 2 ? '#80f0ff' : '#ffffff';
+        F.draw(ctx, 'STAGE UP! ' + STAGE_NAMES[tl.stageUp], 240, L + 22, c, { align: 'center', outline: OUT });
+      } else {
+        F.draw(ctx, 'NEXT TIDE WILL BE STRONGER...', 240, L + 22, '#ff9080', { align: 'center' });
       }
+      if (!tl.offer) {
+        if (Math.floor(game.time * 2.5) % 2) F.draw(ctx, 'PRESS SPACE TO CONTINUE', 240, L + 44, '#ffffff', { align: 'center' });
+        return;
+      }
+      // curse offer: two cards and a "no curse" button
+      const touch = document.body.classList.contains('touch');
+      F.draw(ctx, 'TAKE A CURSE FOR THE NEXT TIDE?', 240, L + 36, '#ff80a0', { align: 'center' });
+      const cy = L + 46, blink = Math.floor(game.time * 4) % 2;
+      tl.boxes = [];
+      tl.offer.forEach((k, i) => {
+        const c = SD.CURSES[k], x = i === 0 ? 108 : 246, sel = tl.sel === i;
+        panel(ctx, x, cy, 126, 44, sel ? (blink ? '#ffffff' : '#ff80a0') : '#5a3a70');
+        F.draw(ctx, c.name, x + 63, cy + 6, sel ? '#ffffff' : '#d0c0e0', { align: 'center' });
+        F.draw(ctx, c.desc, x + 63, cy + 17, '#b0a0c0', { align: 'center' });
+        F.draw(ctx, '+' + SD.curseBonus(k, tl.cycle + 1) + ' IF YOU SURVIVE', x + 63, cy + 30, '#80ff90', { align: 'center' });
+        tl.boxes.push({ x, y: cy, w: 126, h: 44 });
+      });
+      const nx = 196, ny = cy + 52, nsel = tl.sel === 2;
+      panel(ctx, nx, ny, 88, 13, nsel ? (blink ? '#ffffff' : '#ffe040') : '#5a3a70');
+      F.draw(ctx, 'NO CURSE', 240, ny + 4, nsel ? '#ffffff' : '#d0c0e0', { align: 'center' });
+      tl.boxes.push({ x: nx, y: ny, w: 88, h: 13 });
+      F.draw(ctx, touch ? 'TAP A CHOICE' : 'ARROWS: CHOOSE   SPACE: CONFIRM', 240, ny + 22, '#ffffff', { align: 'center' });
+    },
+    // which curse choice (0, 1, 2) is at a point on the tally screen, or -1
+    tallyChoiceAt(game, x, y) {
+      const tl = game.tally;
+      if (!tl || !tl.boxes) return -1;
+      return tl.boxes.findIndex((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
     },
 
     // ---------------------------------------------------------------- game over
